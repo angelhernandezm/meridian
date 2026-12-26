@@ -60,6 +60,8 @@ jobs:
       - name: Register and call the classes
         shell: pwsh
         run: |
+          # Points to the 64-bit runtime only. Without it, each bitness finds its own in Program Files, as on a normal PC.
+          $env:DOTNET_ROOT = $null
           $system = "$env:WINDIR\${{ matrix.system }}"
           $server = Join-Path $PWD 'com\Meridian.Interop.Com.comhost.dll'
           $registration = Start-Process "$system\regsvr32.exe" "/s `"$server`"" -Wait -PassThru

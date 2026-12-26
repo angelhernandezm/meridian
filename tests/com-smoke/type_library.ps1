@@ -6,6 +6,7 @@ using System;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+using DISPPARAMS = System.Runtime.InteropServices.ComTypes.DISPPARAMS; // .NET Framework has two
 
 public static class EarlyBinding {
     [DllImport("oleaut32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
@@ -45,5 +46,6 @@ $memory = New-Object -ComObject Meridian.MemoryService
 [void]$memory.Remember('The office is in Madrid.')
 $facts = @($memory.Recall('Which office?', 5))
 if ($facts[0] -ne 'The office is in Madrid.') { throw "Unexpected memory: $facts" }
+Get-ChildItem 'Registry::HKEY_CLASSES_ROOT\TypeLib\{57f5c2f8-b1ff-4fd8-9e66-0bc7ff5d0a7d}\1.0\0' | ForEach-Object { Write-Host "      $($_.PSChildName): $($_.GetValue(''))" }
 Write-Host 'ok    type library'
 exit 0
