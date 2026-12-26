@@ -40,7 +40,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Meridian.Interop.Com.Classes;
 
-
 /// <summary>
 /// Class MeridianEmbeddingService. This class cannot be inherited.
 /// Implements the <see cref="IMeridianEmbeddingService" />
@@ -53,17 +52,16 @@ namespace Meridian.Interop.Com.Classes;
 [ProgId("Meridian.EmbeddingService")]
 public sealed class MeridianEmbeddingService : IMeridianEmbeddingService {
     /// <summary>
-    /// The embeddings
+    /// Gets Meridian's own service. Resolved on use, so that a setup error reaches the caller with its message.
     /// </summary>
-    private readonly IEmbeddingService _embeddings;
+    /// <value>The service every call goes to.</value>
+    private static IEmbeddingService Service => MeridianComHost.Services.GetRequiredService<IEmbeddingService>();
 
     /// <summary>
     /// COM clients create this type via <c>CreateObject("Meridian.EmbeddingService")</c>, which requires a public parameterless constructor.
+    /// It does nothing, because COM reports an error in here without its message.
     /// </summary>
-    public MeridianEmbeddingService() {
-        _embeddings = MeridianComHost.Services.GetRequiredService<IEmbeddingService>();
-    }
-
+    public MeridianEmbeddingService() { }
 
     /// <summary>
     /// Embeds <paramref name="text" />, returning its vector as a SAFEARRAY of doubles.
@@ -71,10 +69,9 @@ public sealed class MeridianEmbeddingService : IMeridianEmbeddingService {
     /// <param name="text">The text to embed.</param>
     /// <returns>The embedding vector.</returns>
     public double[] GetEmbedding(string text) => ComSync.Run(async () => {
-        var vector = await _embeddings.EmbedAsync(text).ConfigureAwait(false);
+        var vector = await Service.EmbedAsync(text).ConfigureAwait(false);
         return Array.ConvertAll(vector, v => (double)v);
     });
-
 
     /// <summary>
     /// Computes cosine similarity between two equal-length vectors.

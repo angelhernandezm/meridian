@@ -33,6 +33,7 @@
 // SOFTWARE.
 // ============================================================================
 
+using System.Globalization;
 using Meridian.Models.Providers;
 
 namespace Meridian.Interop.Com.Configuration;
@@ -48,8 +49,8 @@ internal static class ComInteropConfigurator {
     /// </summary>
     /// <param name="options">The options to apply environment-variable configuration to.</param>
     public static void Apply(ModelOptions options) {
-        if (Enum.TryParse<ModelProvider>(Environment.GetEnvironmentVariable("MERIDIAN_DEFAULT_PROVIDER"), ignoreCase: true, out var provider))
-            options.DefaultProvider = provider;
+        ApplyIfSet("MERIDIAN_DEFAULT_PROVIDER", v => options.DefaultProvider = Parse<ModelProvider>("MERIDIAN_DEFAULT_PROVIDER", v));
+        ApplyIfSet("MERIDIAN_TIMEOUT_SECONDS", v => options.DefaultTimeout = TimeSpan.FromSeconds(ParseNumber("MERIDIAN_TIMEOUT_SECONDS", v)));
 
         ApplyIfSet("MERIDIAN_AZURE_OPENAI_RESOURCE_NAME", v => options.AzureOpenAI.ResourceName = v);
         ApplyIfSet("MERIDIAN_AZURE_OPENAI_CHAT_DEPLOYMENT", v => options.AzureOpenAI.ChatDeploymentName = v);
@@ -57,11 +58,16 @@ internal static class ComInteropConfigurator {
         ApplyIfSet("MERIDIAN_AZURE_OPENAI_IMAGE_DEPLOYMENT", v => options.AzureOpenAI.ImageDeploymentName = v);
         ApplyIfSet("MERIDIAN_AZURE_OPENAI_USE_AAD", v => options.AzureOpenAI.UseAzureAD = bool.TryParse(v, out var b) && b);
 
+        ApplyIfSet("MERIDIAN_OPENAI_BASE_URL", v => options.OpenAI.BaseUrl = v);
         ApplyIfSet("MERIDIAN_OPENAI_CHAT_MODEL", v => options.OpenAI.ChatModel = v);
         ApplyIfSet("MERIDIAN_OPENAI_EMBEDDING_MODEL", v => options.OpenAI.EmbeddingModel = v);
         ApplyIfSet("MERIDIAN_OPENAI_IMAGE_MODEL", v => options.OpenAI.ImageModel = v);
 
+        ApplyIfSet("MERIDIAN_ANTHROPIC_BASE_URL", v => options.Anthropic.BaseUrl = v);
         ApplyIfSet("MERIDIAN_ANTHROPIC_CHAT_MODEL", v => options.Anthropic.ChatModel = v);
+        ApplyIfSet("MERIDIAN_ANTHROPIC_MAX_OUTPUT_TOKENS", v => options.Anthropic.MaxOutputTokens = ParseNumber("MERIDIAN_ANTHROPIC_MAX_OUTPUT_TOKENS", v));
+        ApplyIfSet("MERIDIAN_ANTHROPIC_EFFORT", v => options.Anthropic.Effort = Parse<AnthropicEffort>("MERIDIAN_ANTHROPIC_EFFORT", v));
+        ApplyIfSet("MERIDIAN_ANTHROPIC_PROMPT_CACHING", v => options.Anthropic.PromptCaching = Parse<AnthropicPromptCaching>("MERIDIAN_ANTHROPIC_PROMPT_CACHING", v));
 
         ApplyIfSet("MERIDIAN_GEMINI_CHAT_MODEL", v => options.Gemini.ChatModel = v);
         ApplyIfSet("MERIDIAN_GEMINI_EMBEDDING_MODEL", v => options.Gemini.EmbeddingModel = v);
@@ -72,6 +78,56 @@ internal static class ComInteropConfigurator {
         ApplyIfSet("MERIDIAN_AZURE_AI_INFERENCE_CHAT_MODEL", v => options.AzureAIInference.ChatModel = v);
         ApplyIfSet("MERIDIAN_AZURE_AI_INFERENCE_EMBEDDING_MODEL", v => options.AzureAIInference.EmbeddingModel = v);
     }
+
+    /// <summary>
+    /// Finds the provider for embeddings: the one in <c>MERIDIAN_EMBEDDINGS_PROVIDER</c>, or else the chat provider if it has them.
+    /// </summary>
+    /// <param name="options">The options, with the environment variables applied.</param>
+    /// <param name="provider">The provider to get embeddings from.</param>
+    /// <returns><see langword="false" /> when no provider was chosen and the chat provider has no embeddings.</returns>
+    /// <exception cref="InvalidOperationException">The chosen provider has no embeddings.</exception>
+    public static bool TryGetEmbeddingsProvider(ModelOptions options, out ModelProvider provider) {
+        ModelProvider? chosen = null;
+        ApplyIfSet("MERIDIAN_EMBEDDINGS_PROVIDER", v => chosen = Parse<ModelProvider>("MERIDIAN_EMBEDDINGS_PROVIDER", v));
+        if (chosen is ModelProvider.Auto)
+            chosen = null;
+
+        provider = chosen ?? options.DefaultProvider;
+        var hasEmbeddings = provider switch {
+            ModelProvider.OpenAI or ModelProvider.Gemini => true,
+            ModelProvider.Anthropic or ModelProvider.Perplexity => false,
+            ModelProvider.AzureAIInference => !string.IsNullOrWhiteSpace(options.AzureAIInference.EmbeddingModel),
+            _ => !string.IsNullOrWhiteSpace(options.AzureOpenAI.EmbeddingDeploymentName),
+        };
+        return hasEmbeddings || chosen is null
+            ? hasEmbeddings
+            : throw new InvalidOperationException($"MERIDIAN_EMBEDDINGS_PROVIDER is \"{provider}\", which has no embeddings. Use OpenAI, Gemini, AzureOpenAI (with MERIDIAN_AZURE_OPENAI_EMBEDDING_DEPLOYMENT) or AzureAIInference (with MERIDIAN_AZURE_AI_INFERENCE_EMBEDDING_MODEL), or remove it to search by words.");
+    }
+
+    /// <summary>
+    /// Reads one of a fixed set of values.
+    /// </summary>
+    /// <typeparam name="T">The set of values.</typeparam>
+    /// <param name="variable">The environment variable's name, for the error message.</param>
+    /// <param name="value">Its value.</param>
+    /// <returns>The matching member.</returns>
+    /// <exception cref="InvalidOperationException">The value isn't one of the set.</exception>
+    private static T Parse<T>(string variable, string value) where T : struct, Enum =>
+        Enum.TryParse<T>(value, ignoreCase: true, out var result) && Enum.IsDefined(result)
+            ? result
+            : throw new InvalidOperationException($"{variable} is \"{value}\". Use one of: {string.Join(", ", Enum.GetNames<T>())}.");
+
+    /// <summary>
+    /// Reads a whole number above zero.
+    /// </summary>
+    /// <param name="variable">The environment variable's name, for the error message.</param>
+    /// <param name="value">Its value.</param>
+    /// <returns>The number.</returns>
+    /// <exception cref="InvalidOperationException">The value isn't a whole number above zero.</exception>
+    private static int ParseNumber(string variable, string value) =>
+        int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0
+            ? number
+            : throw new InvalidOperationException($"{variable} is \"{value}\". Use a whole number above zero.");
 
     /// <summary>
     /// Invokes <paramref name="apply" /> with the value of <paramref name="variable" /> when it's set to a non-blank value.

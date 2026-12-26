@@ -49,6 +49,7 @@ public interface IMeridianImageService {
     /// <param name="width">The requested image width, in pixels.</param>
     /// <param name="height">The requested image height, in pixels.</param>
     /// <returns>The generated image's raw bytes.</returns>
+    [DispId(1)]
     byte[] Generate(string prompt, int width, int height);
 
     /// <summary>
@@ -59,6 +60,7 @@ public interface IMeridianImageService {
     /// <param name="width">The requested output width, in pixels.</param>
     /// <param name="height">The requested output height, in pixels.</param>
     /// <returns>The edited image's raw bytes.</returns>
+    [DispId(2)]
     byte[] Edit(byte[] imageData, string prompt, int width, int height);
 
     /// <summary>
@@ -67,5 +69,6 @@ public interface IMeridianImageService {
     /// <param name="imageData">The image's raw bytes.</param>
     /// <param name="prompt">The question or instruction about the image.</param>
     /// <returns>The model's text response.</returns>
+    [DispId(3)]
     string Analyze(byte[] imageData, string prompt);
 }

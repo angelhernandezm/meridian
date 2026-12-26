@@ -33,6 +33,7 @@
 // ============================================================================
 
 using Meridian.Hosting;
+using Meridian.Models.Providers;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Meridian.Interop.Com.Configuration;
@@ -42,15 +43,32 @@ namespace Meridian.Interop.Com.Configuration;
 /// </summary>
 internal static class MeridianComHost {
     /// <summary>
-    /// The s services
+    /// Guards <see cref="s_services" />
     /// </summary>
-    private static readonly Lazy<IServiceProvider> s_services = new(Build, LazyThreadSafetyMode.ExecutionAndPublication);
+    private static readonly Lock s_gate = new();
+    /// <summary>
+    /// The shared service provider, once built
+    /// </summary>
+    private static IServiceProvider? s_services;
 
     /// <summary>
     /// Gets the shared service provider, built on first access.
     /// </summary>
     /// <value>The process-wide Meridian <see cref="IServiceProvider" /> for the COM surface.</value>
-    public static IServiceProvider Services => s_services.Value;
+    public static IServiceProvider Services {
+        get {
+            lock (s_gate)
+                return s_services ??= Build();
+        }
+    }
+
+    /// <summary>
+    /// Drops the shared service provider, so that the next use reads the environment variables again. For tests.
+    /// </summary>
+    internal static void Reset() {
+        lock (s_gate)
+            s_services = null;
+    }
 
     /// <summary>
     /// Builds the Meridian service provider, configured entirely from environment variables.
@@ -60,17 +78,29 @@ internal static class MeridianComHost {
         var services = new ServiceCollection();
 
         services.AddMeridian(options => {
-            options.AddModel(ComInteropConfigurator.Apply);
-            options.AddEmbeddings();
+            var embeddings = ModelProvider.Auto;
+            var hasEmbeddings = false;
+            options.AddModel(model => {
+                ComInteropConfigurator.Apply(model);
+                hasEmbeddings = ComInteropConfigurator.TryGetEmbeddingsProvider(model, out embeddings);
+            });
+            options.AddEmbeddings(settings => settings.Provider = embeddings);
             options.AddSemanticStore();
-            options.AddHybridRetrieval();
             options.AddRagContextBuilder();
-            options.AddMemory();
+
+            // Not every provider has embeddings (Anthropic and Perplexity don't). Memory and the assistant's search
+            // then go by words, instead of failing.
+            if (hasEmbeddings) {
+                options.AddHybridRetrieval();
+                options.AddMemory();
+            } else {
+                options.AddKeywordRetrieval();
+                options.AddKeywordMemory();
+            }
             options.AddImages();
 
             // The COM surface's one built-in agent, reachable as CreateObject("Meridian.AgentService")
-            // .CreateSession("assistant"). A COM caller can't run the C# fluent builder to register its
-            // own agents, so this is the one every VB6/VFP/Delphi/VBA host gets by default.
+            // .CreateSession("assistant"). Callers register their own with RegisterAgent.
             options.AddAgent("assistant", agent => {
                 agent.Instructions = "You are a concise, helpful assistant.";
                 agent.EnableSearchTool = true;

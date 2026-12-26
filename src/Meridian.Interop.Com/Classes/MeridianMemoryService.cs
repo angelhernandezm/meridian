@@ -39,7 +39,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Meridian.Interop.Com.Classes;
 
-
 /// <summary>
 /// Class MeridianMemoryService. This class cannot be inherited.
 /// Implements the <see cref="IMeridianMemoryService" />
@@ -52,25 +51,23 @@ namespace Meridian.Interop.Com.Classes;
 [ProgId("Meridian.MemoryService")]
 public sealed class MeridianMemoryService : IMeridianMemoryService {
     /// <summary>
-    /// The memory
+    /// Gets Meridian's own service. Resolved on use, so that a setup error reaches the caller with its message.
     /// </summary>
-    private readonly IMeridianMemory _memory;
+    /// <value>The service every call goes to.</value>
+    private static IMeridianMemory Service => MeridianComHost.Services.GetRequiredService<IMeridianMemory>();
 
     /// <summary>
     /// COM clients create this type via <c>CreateObject("Meridian.MemoryService")</c>, which requires a public parameterless constructor.
+    /// It does nothing, because COM reports an error in here without its message.
     /// </summary>
-    public MeridianMemoryService() {
-        _memory = MeridianComHost.Services.GetRequiredService<IMeridianMemory>();
-    }
-
+    public MeridianMemoryService() { }
 
     /// <summary>
     /// Saves <paramref name="text" /> to long-term memory.
     /// </summary>
     /// <param name="text">The fact to remember.</param>
     /// <returns>The generated id of the stored memory.</returns>
-    public string Remember(string text) => ComSync.Run(() => _memory.RememberAsync(text));
-
+    public string Remember(string text) => ComSync.Run(() => Service.RememberAsync(text));
 
     /// <summary>
     /// Recalls the <paramref name="topK" /> facts most relevant to <paramref name="query" />, as a SAFEARRAY of strings.
@@ -79,7 +76,7 @@ public sealed class MeridianMemoryService : IMeridianMemoryService {
     /// <param name="topK">The maximum number of memories to return.</param>
     /// <returns>The matching memory texts, highest relevance first.</returns>
     public string[] Recall(string query, int topK) => ComSync.Run(async () => {
-        var entries = await _memory.RecallAsync(query, topK <= 0 ? 5 : topK).ConfigureAwait(false);
+        var entries = await Service.RecallAsync(query, topK <= 0 ? 5 : topK).ConfigureAwait(false);
         return entries.Select(e => e.Text).ToArray();
     });
 
@@ -87,5 +84,5 @@ public sealed class MeridianMemoryService : IMeridianMemoryService {
     /// Forgets a previously remembered fact by id.
     /// </summary>
     /// <param name="id">The id of the memory to forget.</param>
-    public void Forget(string id) => ComSync.Run(() => _memory.ForgetAsync(id));
+    public void Forget(string id) => ComSync.Run(() => Service.ForgetAsync(id));
 }

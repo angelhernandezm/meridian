@@ -21,6 +21,7 @@
     <ProjectReference Include="..\..\src\Meridian.Knowledge\Meridian.Knowledge.csproj" />
     <ProjectReference Include="..\..\src\Meridian.Agents\Meridian.Agents.csproj" />
     <ProjectReference Include="..\..\src\Meridian.Hosting\Meridian.Hosting.csproj" />
+    <ProjectReference Include="..\..\src\Meridian.Interop.Com\Meridian.Interop.Com.csproj" />
   </ItemGroup>
 
 </Project>
