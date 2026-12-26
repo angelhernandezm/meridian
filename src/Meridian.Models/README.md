@@ -18,7 +18,7 @@ from COM-based applications (VB6, Visual FoxPro, Delphi, VBA) through a COM Call
 |---|---|---|---|---|
 | Azure OpenAI | ✅ | ✅ | ✅ | API key or Azure AD (`UseAzureAD`) |
 | OpenAI | ✅ | ✅ | ✅ | |
-| Anthropic (Claude) | ✅ | — | — | Official SDK with prompt caching, effort and refusal fallback; pair with another provider for embeddings, or search by words |
+| Anthropic | ✅ | — | — | Official SDK with prompt caching, effort and refusal fallback; pair with another provider for embeddings, or search by words |
 | Google Gemini | ✅ | ✅ | — | OpenAI-compatible endpoint |
 | Perplexity (`sonar`) | ✅ | — | — | OpenAI-compatible endpoint |
 | Azure AI Inference (Foundry) | ✅ | ✅ | — | |
@@ -26,7 +26,7 @@ from COM-based applications (VB6, Visual FoxPro, Delphi, VBA) through a COM Call
 Switch providers — or add an ordered list of fallback providers — by changing `ModelOptions`; no
 code elsewhere in your application changes.
 
-### Anthropic (Claude)
+### Anthropic
 
 ```csharp
 var model = new ModelOptions();

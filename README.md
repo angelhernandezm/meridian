@@ -68,14 +68,14 @@ Meridian.Models gives every provider the same `IChatClient` / `IEmbeddingGenerat
 |---|---|---|---|---|
 | Azure OpenAI | ✅ | ✅ | ✅ | API key or Azure AD (`UseAzureAD`) |
 | OpenAI | ✅ | ✅ | ✅ | |
-| Anthropic (Claude) | ✅ | — | — | Official SDK with prompt caching, effort and refusal fallback; pair with another provider for embeddings, or search by words |
+| Anthropic | ✅ | — | — | Official SDK with prompt caching, effort and refusal fallback; pair with another provider for embeddings, or search by words |
 | Google Gemini | ✅ | ✅ | — | OpenAI-compatible endpoint |
 | Perplexity (`sonar`) | ✅ | — | — | OpenAI-compatible endpoint |
 | Azure AI Inference (Foundry) | ✅ | ✅ | — | |
 
 Switch providers (or add fallback providers tried in order) by changing `ModelOptions` — no code elsewhere in the app changes.
 
-### Anthropic (Claude)
+### Anthropic
 
 ```csharp
 options.AddModel(model => {

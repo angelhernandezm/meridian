@@ -142,7 +142,7 @@ public sealed class ModelOptions {
     }
 
     /// <summary>
-    /// Anthropic (Claude) connection and model settings, through Anthropic's own Messages API. Anthropic
+    /// Anthropic connection and model settings, through Anthropic's own Messages API. Anthropic
     /// has no embeddings or image endpoint; configure a separate provider for those when needed.
     /// </summary>
     public sealed class AnthropicOptions {

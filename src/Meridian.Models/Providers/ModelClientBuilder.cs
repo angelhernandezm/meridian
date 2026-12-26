@@ -246,7 +246,7 @@ public static class ModelClientBuilder {
     }
 
     /// <summary>
-    /// Builds Anthropic (Claude) clients on the official Anthropic SDK and its Messages API. Anthropic has no first-party embeddings API; configure Meridian.Knowledge's embeddings
+    /// Builds Anthropic clients on the official Anthropic SDK and its Messages API. Anthropic has no first-party embeddings API; configure Meridian.Knowledge's embeddings
     /// to source from a different provider (e.g. OpenAI or Gemini) via <c>EmbeddingsOptions.Provider</c>.
     /// </summary>
     /// <param name="options">The provider options.</param>
