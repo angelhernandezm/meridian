@@ -47,6 +47,7 @@ public interface IMeridianEmbeddingService {
     /// </summary>
     /// <param name="text">The text to embed.</param>
     /// <returns>The embedding vector.</returns>
+    [DispId(1)]
     double[] GetEmbedding(string text);
 
     /// <summary>
@@ -55,5 +56,6 @@ public interface IMeridianEmbeddingService {
     /// <param name="vectorA">The first vector.</param>
     /// <param name="vectorB">The second vector.</param>
     /// <returns>The cosine similarity, in the range [-1, 1].</returns>
+    [DispId(2)]
     double CosineSimilarity(double[] vectorA, double[] vectorB);
 }

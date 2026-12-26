@@ -58,7 +58,7 @@ public static partial class KeywordScorer {
     }
 
     /// <summary>
-    /// Splits text into a case-insensitive set of alphanumeric tokens.
+    /// Splits text into a case-insensitive set of words and numbers, in any alphabet.
     /// </summary>
     /// <param name="text">The text to tokenize, or <see langword="null" /> (treated as empty).</param>
     /// <returns>The distinct tokens found in <paramref name="text" />.</returns>
@@ -66,9 +66,9 @@ public static partial class KeywordScorer {
         TokenPattern().Matches(text ?? string.Empty).Select(m => m.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Tokens the pattern.
+    /// Matches a run of letters, with the accents and vowel points attached to them, and digits.
     /// </summary>
     /// <returns>Regex.</returns>
-    [GeneratedRegex(@"[A-Za-z0-9]+")]
+    [GeneratedRegex(@"[\p{L}\p{M}\p{Nd}]+")]
     private static partial Regex TokenPattern();
 }

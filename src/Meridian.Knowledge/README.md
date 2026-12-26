@@ -17,8 +17,8 @@ from COM-based applications (VB6, Visual FoxPro, Delphi, VBA) through a COM Call
 dotnet add package Meridian.Knowledge
 ```
 
-Requires an `IEmbeddingService` (ships with this package) backed by an embedding-capable provider
-— see [`Meridian.Models`](https://www.nuget.org/packages/Meridian.Models).
+Semantic and hybrid search require an `IEmbeddingService` (ships with this package) backed by an embedding-capable provider
+— see [`Meridian.Models`](https://www.nuget.org/packages/Meridian.Models). Keyword search needs none.
 
 ## Example
 
@@ -48,7 +48,8 @@ var response = await chatClient.GetResponseAsync(result.Prompt);
 |---|---|
 | `IEmbeddingService` | Turns text into vectors via the configured `Meridian.Models` provider; batch (`EmbedManyAsync`) and single (`EmbedAsync`) overloads |
 | `ISemanticStore` | The pluggable vector-store abstraction — upsert, vector search, delete. `InMemorySemanticStore` ships as the default; implement the interface to back it with Azure AI Search, Qdrant, Postgres/pgvector, or anything else |
-| `IRetriever` | Retrieves the passages most relevant to a natural-language query. Two implementations: `SemanticRetriever` (pure vector similarity) and `HybridRetriever` (vector + keyword, weighted fusion) |
+| `IRetriever` | Retrieves the passages most relevant to a natural-language query. Three implementations: `SemanticRetriever` (pure vector similarity), `HybridRetriever` (vector + keyword, weighted fusion) and `KeywordRetriever` (words alone, no embeddings) |
+| `IKeywordSearchStore` | What a store implements besides `ISemanticStore` to be searched by words. `InMemorySemanticStore` does |
 | `RagContextBuilder` | Retrieves, assembles a numbered context block, and templates a ready-to-send prompt — with its sources and a rough token-count estimate attached to the result |
 
 Swap `SemanticRetriever` for `HybridRetriever` (or vice versa) without touching any calling code —

@@ -100,7 +100,12 @@ public static class ModelDefaults {
     /// <summary>
     /// The default Anthropic chat model.
     /// </summary>
-    public const string AnthropicDefaultChatModel = "claude-sonnet-4-5";
+    public const string AnthropicDefaultChatModel = "claude-sonnet-5-6";
+
+    /// <summary>
+    /// The default limit on the length of an Anthropic answer, in tokens.
+    /// </summary>
+    public const int AnthropicMaxOutputTokens = 16000;
 
     /// <summary>
     /// The default Gemini (OpenAI-compatible) API base URL.

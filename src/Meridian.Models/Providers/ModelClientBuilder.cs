@@ -32,6 +32,9 @@
 // SOFTWARE.
 // ============================================================================
 
+using System.ClientModel;
+using System.ClientModel.Primitives;
+using Anthropic;
 using Azure;
 using Azure.AI.Inference;
 using Azure.AI.OpenAI;
@@ -71,16 +74,50 @@ public static class ModelClientBuilder {
     public static ModelClients BuildFor(ModelProvider provider, ModelOptions options) {
         ArgumentNullException.ThrowIfNull(options);
 
-        return provider switch {
-            ModelProvider.OpenAI => BuildOpenAI(options.OpenAI),
-            ModelProvider.Anthropic => BuildAnthropic(options.Anthropic),
-            ModelProvider.Gemini => BuildGemini(options.Gemini),
-            ModelProvider.Perplexity => BuildPerplexity(options.Perplexity),
-            ModelProvider.AzureAIInference => BuildAzureAIInference(options.AzureAIInference),
-            // AzureOpenAI is the default; Auto and any unmapped provider also resolve to it.
-            _ => BuildAzureOpenAI(options.AzureOpenAI),
-        };
+        // AzureOpenAI is the default; Auto and any unmapped provider also resolve to it.
+        if (provider is ModelProvider.Auto || !Enum.IsDefined(provider))
+            provider = ModelProvider.AzureOpenAI;
+
+        if (options.ChatClientFactory?.Invoke(provider) is { } chat) {
+            return IsConfigured(provider, options)
+                ? BuildBuiltIn(provider, options) with { Chat = chat }
+                : new ModelClients(provider.ToString(), chat, Embeddings: null);
+        }
+
+        return BuildBuiltIn(provider, options);
     }
+
+    /// <summary>
+    /// Builds the clients that ship with Meridian for a provider.
+    /// </summary>
+    /// <param name="provider">The provider to build clients for.</param>
+    /// <param name="options">The provider options to build clients from.</param>
+    /// <returns>The <see cref="ModelClients" /> bundle for <paramref name="provider" />.</returns>
+    private static ModelClients BuildBuiltIn(ModelProvider provider, ModelOptions options) => provider switch {
+        ModelProvider.OpenAI => BuildOpenAI(options),
+        ModelProvider.Anthropic => BuildAnthropic(options),
+        ModelProvider.Gemini => BuildGemini(options),
+        ModelProvider.Perplexity => BuildPerplexity(options),
+        ModelProvider.AzureAIInference => BuildAzureAIInference(options),
+        _ => BuildAzureOpenAI(options),
+    };
+
+    /// <summary>
+    /// Whether a provider's required settings are filled in, so that building its clients won't throw.
+    /// </summary>
+    /// <param name="provider">The provider to check.</param>
+    /// <param name="options">The provider options to check.</param>
+    /// <returns><see langword="true" /> when the provider's clients can be built.</returns>
+    private static bool IsConfigured(ModelProvider provider, ModelOptions options) => provider switch {
+        ModelProvider.OpenAI => !string.IsNullOrWhiteSpace(options.OpenAI.ApiKey),
+        ModelProvider.Anthropic => !string.IsNullOrWhiteSpace(options.Anthropic.ApiKey),
+        ModelProvider.Gemini => !string.IsNullOrWhiteSpace(options.Gemini.ApiKey),
+        ModelProvider.Perplexity => !string.IsNullOrWhiteSpace(options.Perplexity.ApiKey),
+        ModelProvider.AzureAIInference => !string.IsNullOrWhiteSpace(options.AzureAIInference.ApiKey)
+            && !string.IsNullOrWhiteSpace(options.AzureAIInference.Endpoint) && !string.IsNullOrWhiteSpace(options.AzureAIInference.ChatModel),
+        _ => (options.AzureOpenAI.UseAzureAD || !string.IsNullOrWhiteSpace(options.AzureOpenAI.ApiKey))
+            && !string.IsNullOrWhiteSpace(options.AzureOpenAI.ResourceName) && !string.IsNullOrWhiteSpace(options.AzureOpenAI.ChatDeploymentName),
+    };
 
     /// <summary>
     /// Builds the chat client for <see cref="ModelOptions.DefaultProvider" />, wrapping it in a
@@ -94,8 +131,19 @@ public static class ModelClientBuilder {
         ArgumentNullException.ThrowIfNull(options);
 
         var primary = BuildFor(options.DefaultProvider, options);
+        return (WithFallback(primary, options), primary.ProviderName);
+    }
+
+    /// <summary>
+    /// Wraps the default provider's chat client in a <see cref="FallbackChatClient" /> when
+    /// <see cref="ModelOptions.FallbackProviders" /> is non-empty.
+    /// </summary>
+    /// <param name="primary">The default provider's clients.</param>
+    /// <param name="options">The provider options to build the fallback clients from.</param>
+    /// <returns>The chat client to use for the default provider.</returns>
+    internal static IChatClient WithFallback(ModelClients primary, ModelOptions options) {
         if (options.FallbackProviders.Count == 0)
-            return (primary.Chat, primary.ProviderName);
+            return primary.Chat;
 
         var ordered = new List<(IChatClient Chat, string Name)> { (primary.Chat, primary.ProviderName) };
         foreach (var fallback in options.FallbackProviders) {
@@ -105,7 +153,7 @@ public static class ModelClientBuilder {
             ordered.Add((built.Chat, built.ProviderName));
         }
 
-        return (new FallbackChatClient(ordered), primary.ProviderName);
+        return new FallbackChatClient(ordered);
     }
 
     /// <summary>
@@ -145,22 +193,27 @@ public static class ModelClientBuilder {
     /// <summary>
     /// Builds Azure OpenAI clients (chat/embeddings/images) via the Azure OpenAI SDK.
     /// </summary>
-    /// <param name="opts">The Azure OpenAI provider options.</param>
+    /// <param name="options">The provider options.</param>
     /// <returns>The Azure OpenAI <see cref="ModelClients" /> bundle.</returns>
     /// <exception cref="System.InvalidOperationException"></exception>
-    private static ModelClients BuildAzureOpenAI(ModelOptions.AzureOpenAIOptions opts) {
+    private static ModelClients BuildAzureOpenAI(ModelOptions options) {
+        var opts = options.AzureOpenAI;
         if (string.IsNullOrWhiteSpace(opts.ResourceName))
             throw new InvalidOperationException($"{nameof(ModelOptions.AzureOpenAI)}.{nameof(opts.ResourceName)} is required when DefaultProvider is AzureOpenAI.");
         if (string.IsNullOrWhiteSpace(opts.ChatDeploymentName))
             throw new InvalidOperationException($"{nameof(ModelOptions.AzureOpenAI)}.{nameof(opts.ChatDeploymentName)} is required when DefaultProvider is AzureOpenAI.");
 
         var endpoint = new Uri($"https://{opts.ResourceName}.openai.azure.com");
-        var client = opts.UseAzureAD
-            ? new AzureOpenAIClient(endpoint, new DefaultAzureCredential())
-            : new AzureOpenAIClient(endpoint, new AzureKeyCredential(
-                opts.ApiKey ?? throw new InvalidOperationException($"{nameof(ModelOptions.AzureOpenAI)}.{nameof(opts.ApiKey)} is required when UseAzureAD is false.")));
+        AzureOpenAIClient Connect(bool forChat) {
+            var settings = Configure(new AzureOpenAIClientOptions(), options, forChat);
+            return opts.UseAzureAD
+                ? new AzureOpenAIClient(endpoint, new DefaultAzureCredential(), settings)
+                : new AzureOpenAIClient(endpoint, new AzureKeyCredential(
+                    opts.ApiKey ?? throw new InvalidOperationException($"{nameof(ModelOptions.AzureOpenAI)}.{nameof(opts.ApiKey)} is required when UseAzureAD is false.")), settings);
+        }
 
-        var chat = client.GetChatClient(opts.ChatDeploymentName).AsIChatClient();
+        var client = Connect(forChat: false);
+        var chat = Connect(forChat: true).GetChatClient(opts.ChatDeploymentName).AsIChatClient();
 
         IEmbeddingGenerator<string, Embedding<float>>? embeddings = null;
         if (!string.IsNullOrWhiteSpace(opts.EmbeddingDeploymentName))
@@ -176,14 +229,16 @@ public static class ModelClientBuilder {
     /// <summary>
     /// Builds OpenAI clients (chat/embeddings/images) via the OpenAI SDK.
     /// </summary>
-    /// <param name="opts">The OpenAI provider options.</param>
+    /// <param name="options">The provider options.</param>
     /// <returns>The OpenAI <see cref="ModelClients" /> bundle.</returns>
     /// <exception cref="System.InvalidOperationException"></exception>
-    private static ModelClients BuildOpenAI(ModelOptions.OpenAIOptions opts) {
+    private static ModelClients BuildOpenAI(ModelOptions options) {
+        var opts = options.OpenAI;
         var apiKey = opts.ApiKey ?? throw new InvalidOperationException($"{nameof(ModelOptions.OpenAI)}.{nameof(opts.ApiKey)} is required when DefaultProvider is OpenAI.");
-        var client = new OpenAIClient(new System.ClientModel.ApiKeyCredential(apiKey));
+        var endpoint = ToOpenAICompatEndpoint(string.IsNullOrWhiteSpace(opts.BaseUrl) ? ModelDefaults.OpenAIBaseUrl : opts.BaseUrl, appendOpenAISegment: false);
+        var client = ConnectOpenAI(apiKey, endpoint, options, forChat: false);
 
-        var chat = client.GetChatClient(opts.ChatModel).AsIChatClient();
+        var chat = ConnectOpenAI(apiKey, endpoint, options, forChat: true).GetChatClient(opts.ChatModel).AsIChatClient();
         var embeddings = client.GetEmbeddingClient(opts.EmbeddingModel).AsIEmbeddingGenerator();
         var images = client.GetImageClient(opts.ImageModel).AsIImageGenerator();
 
@@ -191,37 +246,44 @@ public static class ModelClientBuilder {
     }
 
     /// <summary>
-    /// Builds Anthropic (Claude) clients via Anthropic's OpenAI-compatible endpoint, exposed through the
-    /// OpenAI SDK. Anthropic has no first-party embeddings API; configure Meridian.Knowledge's embeddings
+    /// Builds Anthropic clients on the official Anthropic SDK and its Messages API. Anthropic has no first-party embeddings API; configure Meridian.Knowledge's embeddings
     /// to source from a different provider (e.g. OpenAI or Gemini) via <c>EmbeddingsOptions.Provider</c>.
     /// </summary>
-    /// <param name="opts">The Anthropic provider options.</param>
+    /// <param name="options">The provider options.</param>
     /// <returns>The Anthropic <see cref="ModelClients" /> bundle (embeddings always <see langword="null" />).</returns>
     /// <exception cref="System.InvalidOperationException"></exception>
-    private static ModelClients BuildAnthropic(ModelOptions.AnthropicOptions opts) {
+    private static ModelClients BuildAnthropic(ModelOptions options) {
+        var opts = options.Anthropic;
         var apiKey = opts.ApiKey ?? throw new InvalidOperationException($"{nameof(ModelOptions.Anthropic)}.{nameof(opts.ApiKey)} is required when DefaultProvider is Anthropic.");
-        var client = new OpenAIClient(
-            new System.ClientModel.ApiKeyCredential(apiKey),
-            new OpenAIClientOptions { Endpoint = ToOpenAICompatEndpoint(opts.BaseUrl, appendOpenAISegment: false) });
+        if (opts.UseOpenAICompatibleEndpoint) {
+            var endpoint = ToOpenAICompatEndpoint(opts.BaseUrl, appendOpenAISegment: false);
+            var compatible = ConnectOpenAI(apiKey, endpoint, options, forChat: true).GetChatClient(opts.ChatModel).AsIChatClient();
+            return new ModelClients("Anthropic", compatible, Embeddings: null);
+        }
 
-        var chat = client.GetChatClient(opts.ChatModel).AsIChatClient();
-        return new ModelClients("Anthropic", chat, Embeddings: null);
+        var client = new AnthropicClient(new Anthropic.Core.ClientOptions {
+            ApiKey = apiKey,
+            BaseUrl = ToAnthropicBaseUrl(opts.BaseUrl),
+            Timeout = options.DefaultTimeout,
+            MaxRetries = options.Pipeline.EnableRetry ? 0 : null,
+            Handlers = [new RetryAfterHandler()],
+        });
+        return new ModelClients("Anthropic", new AnthropicChatClient(client, opts), Embeddings: null);
     }
 
     /// <summary>
     /// Builds Gemini clients (chat/embeddings) via Gemini's OpenAI-compatible endpoint, exposed through the OpenAI SDK.
     /// </summary>
-    /// <param name="opts">The Gemini provider options.</param>
+    /// <param name="options">The provider options.</param>
     /// <returns>The Gemini <see cref="ModelClients" /> bundle.</returns>
     /// <exception cref="System.InvalidOperationException"></exception>
-    private static ModelClients BuildGemini(ModelOptions.GeminiOptions opts) {
+    private static ModelClients BuildGemini(ModelOptions options) {
+        var opts = options.Gemini;
         var apiKey = opts.ApiKey ?? throw new InvalidOperationException($"{nameof(ModelOptions.Gemini)}.{nameof(opts.ApiKey)} is required when DefaultProvider is Gemini.");
-        var client = new OpenAIClient(
-            new System.ClientModel.ApiKeyCredential(apiKey),
-            new OpenAIClientOptions { Endpoint = ToOpenAICompatEndpoint(opts.BaseUrl, appendOpenAISegment: true) });
+        var endpoint = ToOpenAICompatEndpoint(opts.BaseUrl, appendOpenAISegment: true);
 
-        var chat = client.GetChatClient(opts.ChatModel).AsIChatClient();
-        var embeddings = client.GetEmbeddingClient(opts.EmbeddingModel).AsIEmbeddingGenerator();
+        var chat = ConnectOpenAI(apiKey, endpoint, options, forChat: true).GetChatClient(opts.ChatModel).AsIChatClient();
+        var embeddings = ConnectOpenAI(apiKey, endpoint, options, forChat: false).GetEmbeddingClient(opts.EmbeddingModel).AsIEmbeddingGenerator();
 
         return new ModelClients("Gemini", chat, embeddings);
     }
@@ -231,26 +293,26 @@ public static class ModelClientBuilder {
     /// has no embeddings API, so the embedding generator is always <see langword="null" />; pair it with another
     /// provider for Meridian.Knowledge embeddings when Perplexity is the default chat provider.
     /// </summary>
-    /// <param name="opts">The Perplexity provider options.</param>
+    /// <param name="options">The provider options.</param>
     /// <returns>The Perplexity <see cref="ModelClients" /> bundle (embeddings always <see langword="null" />).</returns>
     /// <exception cref="System.InvalidOperationException"></exception>
-    private static ModelClients BuildPerplexity(ModelOptions.PerplexityOptions opts) {
+    private static ModelClients BuildPerplexity(ModelOptions options) {
+        var opts = options.Perplexity;
         var apiKey = opts.ApiKey ?? throw new InvalidOperationException($"{nameof(ModelOptions.Perplexity)}.{nameof(opts.ApiKey)} is required when DefaultProvider is Perplexity.");
-        var client = new OpenAIClient(
-            new System.ClientModel.ApiKeyCredential(apiKey),
-            new OpenAIClientOptions { Endpoint = ToOpenAICompatEndpoint(opts.BaseUrl, appendOpenAISegment: false) });
+        var endpoint = ToOpenAICompatEndpoint(opts.BaseUrl, appendOpenAISegment: false);
 
-        var chat = client.GetChatClient(opts.ChatModel).AsIChatClient();
+        var chat = ConnectOpenAI(apiKey, endpoint, options, forChat: true).GetChatClient(opts.ChatModel).AsIChatClient();
         return new ModelClients("Perplexity", chat, Embeddings: null);
     }
 
     /// <summary>
     /// Builds Azure AI Inference (Azure AI Foundry) clients (chat/embeddings) via the Azure AI Inference SDK.
     /// </summary>
-    /// <param name="opts">The Azure AI Inference provider options.</param>
+    /// <param name="options">The provider options.</param>
     /// <returns>The Azure AI Inference <see cref="ModelClients" /> bundle.</returns>
     /// <exception cref="System.InvalidOperationException"></exception>
-    private static ModelClients BuildAzureAIInference(ModelOptions.AzureAIInferenceOptions opts) {
+    private static ModelClients BuildAzureAIInference(ModelOptions options) {
+        var opts = options.AzureAIInference;
         if (string.IsNullOrWhiteSpace(opts.Endpoint))
             throw new InvalidOperationException($"{nameof(ModelOptions.AzureAIInference)}.{nameof(opts.Endpoint)} is required when DefaultProvider is AzureAIInference.");
         if (string.IsNullOrWhiteSpace(opts.ChatModel))
@@ -260,13 +322,58 @@ public static class ModelClientBuilder {
         var credential = new AzureKeyCredential(
             opts.ApiKey ?? throw new InvalidOperationException($"{nameof(ModelOptions.AzureAIInference)}.{nameof(opts.ApiKey)} is required when DefaultProvider is AzureAIInference."));
 
-        var chat = new ChatCompletionsClient(endpoint, credential).AsIChatClient(opts.ChatModel);
+        AzureAIInferenceClientOptions Settings(bool forChat) {
+            var settings = new AzureAIInferenceClientOptions();
+            settings.Retry.NetworkTimeout = options.DefaultTimeout;
+            if (forChat && options.Pipeline.EnableRetry)
+                settings.Retry.MaxRetries = 0;
+            return settings;
+        }
+
+        var chat = new ChatCompletionsClient(endpoint, credential, Settings(forChat: true)).AsIChatClient(opts.ChatModel);
 
         IEmbeddingGenerator<string, Embedding<float>>? embeddings = null;
         if (!string.IsNullOrWhiteSpace(opts.EmbeddingModel))
-            embeddings = new EmbeddingsClient(endpoint, credential).AsIEmbeddingGenerator(opts.EmbeddingModel);
+            embeddings = new EmbeddingsClient(endpoint, credential, Settings(forChat: false)).AsIEmbeddingGenerator(opts.EmbeddingModel);
 
         return new ModelClients("AzureAIInference", chat, embeddings);
+    }
+
+    /// <summary>
+    /// Connects to a service that speaks the OpenAI API.
+    /// </summary>
+    /// <param name="apiKey">The API key.</param>
+    /// <param name="endpoint">The service's endpoint.</param>
+    /// <param name="options">The provider options carrying the timeout and retry settings.</param>
+    /// <param name="forChat">Whether the client is for chat, the only calls Meridian's own retry stage covers.</param>
+    /// <returns>The connected client.</returns>
+    private static OpenAIClient ConnectOpenAI(string apiKey, Uri endpoint, ModelOptions options, bool forChat) =>
+        new(new ApiKeyCredential(apiKey), Configure(new OpenAIClientOptions { Endpoint = endpoint }, options, forChat));
+
+    /// <summary>
+    /// Applies Meridian's timeout to an SDK client, and turns off the SDK's retries where Meridian's own stage retries,
+    /// because the two would multiply.
+    /// </summary>
+    /// <typeparam name="T">The SDK's options type.</typeparam>
+    /// <param name="settings">The SDK options to change.</param>
+    /// <param name="options">The provider options carrying the timeout and retry settings.</param>
+    /// <param name="forChat">Whether the client is for chat, the only calls Meridian's own retry stage covers.</param>
+    /// <returns><paramref name="settings" />, for chaining.</returns>
+    private static T Configure<T>(T settings, ModelOptions options, bool forChat) where T : ClientPipelineOptions {
+        settings.NetworkTimeout = options.DefaultTimeout;
+        if (forChat && options.Pipeline.EnableRetry)
+            settings.RetryPolicy = new ClientRetryPolicy(maxRetries: 0);
+        return settings;
+    }
+
+    /// <summary>
+    /// Turns the configured Anthropic base URL into what its SDK expects, which adds the <c>/v1</c> itself.
+    /// </summary>
+    /// <param name="baseUrl">The configured base URL, with or without <c>/v1</c>.</param>
+    /// <returns>The base URL without a trailing slash or <c>/v1</c>.</returns>
+    private static string ToAnthropicBaseUrl(string? baseUrl) {
+        var trimmed = (string.IsNullOrWhiteSpace(baseUrl) ? ModelDefaults.AnthropicBaseUrl : baseUrl).TrimEnd('/');
+        return trimmed.EndsWith("/v1", StringComparison.OrdinalIgnoreCase) ? trimmed[..^3] : trimmed;
     }
 
     /// <summary>

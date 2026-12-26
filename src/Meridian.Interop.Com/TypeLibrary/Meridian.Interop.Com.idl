@@ -1,0 +1,108 @@
+// The type library of Meridian's COM classes. It gives VB6, VBA and Delphi early binding and IntelliSense.
+//
+// It repeats the interfaces in Interfaces/*.cs: same order, names, parameters and dispatch ids. A unit test compares
+// the two. After a change here, compile both files again, on Windows with midl or on Linux with widl:
+//
+//   midl /win32 /tlb Meridian.Interop.Com.x86.tlb Meridian.Interop.Com.idl
+//   midl /x64   /tlb Meridian.Interop.Com.x64.tlb Meridian.Interop.Com.idl
+//
+//   x86_64-w64-mingw32-widl -m32 -t -I <folder with oaidl.idl> -L <folder with stdole2.tlb> -o Meridian.Interop.Com.x86.tlb Meridian.Interop.Com.idl
+//   x86_64-w64-mingw32-widl -m64 -t -I <folder with oaidl.idl> -L <folder with stdole2.tlb> -o Meridian.Interop.Com.x64.tlb Meridian.Interop.Com.idl
+
+import "oaidl.idl";
+import "ocidl.idl";
+
+[
+    uuid(57f5c2f8-b1ff-4fd8-9e66-0bc7ff5d0a7d),
+    version(1.0),
+    helpstring("Meridian AI framework")
+]
+library Meridian
+{
+    importlib("stdole2.tlb");
+
+    [object, dual, oleautomation, uuid(2D07154A-839F-4434-B531-F903730453A8), helpstring("Stateless, single-turn chat")]
+    interface IMeridianChatService : IDispatch
+    {
+        [id(1)] HRESULT Chat([in] BSTR prompt, [out, retval] BSTR* result);
+        [id(2)] HRESULT ChatWithInstructions([in] BSTR instructions, [in] BSTR prompt, [out, retval] BSTR* result);
+        [id(3), propget] HRESULT LastFinishReason([out, retval] BSTR* result);
+        [id(4)] HRESULT StartChat([in] BSTR instructions, [in] BSTR prompt, [out, retval] BSTR* result);
+        [id(5)] HRESULT WaitForReply([in] BSTR chatId, [in] long milliseconds, [out, retval] BSTR* result);
+        [id(6)] HRESULT GetReply([in] BSTR chatId, [out, retval] BSTR* result);
+        [id(7)] HRESULT GetFinishReason([in] BSTR chatId, [out, retval] BSTR* result);
+        [id(8)] HRESULT CancelChat([in] BSTR chatId);
+        [id(9)] HRESULT CloseChat([in] BSTR chatId);
+    }
+
+    [object, dual, oleautomation, uuid(3E8C3BBC-341A-459A-AC73-F8B093F17854), helpstring("Conversations with a named agent")]
+    interface IMeridianAgentService : IDispatch
+    {
+        [id(1)] HRESULT CreateSession([in] BSTR agentName, [out, retval] BSTR* result);
+        [id(2)] HRESULT Run([in] BSTR sessionId, [in] BSTR message, [out, retval] BSTR* result);
+        [id(3)] HRESULT CloseSession([in] BSTR sessionId);
+        [id(4)] HRESULT RegisterTool([in] BSTR name, [in] BSTR description, [in] BSTR parametersJson);
+        [id(5)] HRESULT RegisterAgent([in] BSTR name, [in] BSTR instructions, [in] BSTR toolNames);
+        [id(6)] HRESULT StartRun([in] BSTR sessionId, [in] BSTR message);
+        [id(7)] HRESULT WaitForRun([in] BSTR sessionId, [in] long milliseconds, [out, retval] BSTR* result);
+        [id(8)] HRESULT GetToolName([in] BSTR sessionId, [out, retval] BSTR* result);
+        [id(9)] HRESULT GetToolArguments([in] BSTR sessionId, [out, retval] BSTR* result);
+        [id(10)] HRESULT SubmitToolResult([in] BSTR sessionId, [in] BSTR result);
+        [id(11)] HRESULT GetReply([in] BSTR sessionId, [out, retval] BSTR* result);
+        [id(12)] HRESULT GetFinishReason([in] BSTR sessionId, [out, retval] BSTR* result);
+        [id(13)] HRESULT CancelRun([in] BSTR sessionId);
+    }
+
+    [object, dual, oleautomation, uuid(73FFD57D-8692-4605-B0CE-E72A8DAC4324), helpstring("Long-term memory")]
+    interface IMeridianMemoryService : IDispatch
+    {
+        [id(1)] HRESULT Remember([in] BSTR text, [out, retval] BSTR* result);
+        [id(2)] HRESULT Recall([in] BSTR query, [in] long topK, [out, retval] SAFEARRAY(BSTR)* result);
+        [id(3)] HRESULT Forget([in] BSTR id);
+    }
+
+    [object, dual, oleautomation, uuid(DCBEE442-161B-46C1-9F78-FA9D3DB2165C), helpstring("Text to vector")]
+    interface IMeridianEmbeddingService : IDispatch
+    {
+        [id(1)] HRESULT GetEmbedding([in] BSTR text, [out, retval] SAFEARRAY(double)* result);
+        [id(2)] HRESULT CosineSimilarity([in] SAFEARRAY(double) vectorA, [in] SAFEARRAY(double) vectorB, [out, retval] double* result);
+    }
+
+    [object, dual, oleautomation, uuid(4EB4D912-BD44-486A-8E8F-D3DC11DF9B47), helpstring("Image generation, editing and analysis")]
+    interface IMeridianImageService : IDispatch
+    {
+        [id(1)] HRESULT Generate([in] BSTR prompt, [in] long width, [in] long height, [out, retval] SAFEARRAY(unsigned char)* result);
+        [id(2)] HRESULT Edit([in] SAFEARRAY(unsigned char) imageData, [in] BSTR prompt, [in] long width, [in] long height, [out, retval] SAFEARRAY(unsigned char)* result);
+        [id(3)] HRESULT Analyze([in] SAFEARRAY(unsigned char) imageData, [in] BSTR prompt, [out, retval] BSTR* result);
+    }
+
+    [uuid(C9F8EF7E-3E31-477F-86AE-87C87E132CD6), helpstring("Meridian.ChatService")]
+    coclass MeridianChatService
+    {
+        [default] interface IMeridianChatService;
+    }
+
+    [uuid(30774F81-7357-478F-A161-D040B16B72E9), helpstring("Meridian.AgentService")]
+    coclass MeridianAgentService
+    {
+        [default] interface IMeridianAgentService;
+    }
+
+    [uuid(2F0758B8-E17A-4653-B38E-D0B85D99C65F), helpstring("Meridian.MemoryService")]
+    coclass MeridianMemoryService
+    {
+        [default] interface IMeridianMemoryService;
+    }
+
+    [uuid(F116F102-BD61-410B-A1B7-E82E5B54E41C), helpstring("Meridian.EmbeddingService")]
+    coclass MeridianEmbeddingService
+    {
+        [default] interface IMeridianEmbeddingService;
+    }
+
+    [uuid(D5C450C6-CF7E-4C03-BC8F-3400259F8FE0), helpstring("Meridian.ImageService")]
+    coclass MeridianImageService
+    {
+        [default] interface IMeridianImageService;
+    }
+}

@@ -77,8 +77,8 @@ public sealed class MeridianAgentOptions {
     public IList<AITool> Tools { get; } = new List<AITool>();
 
     /// <summary>
-    /// Gets or sets whether a "search" tool over the registered <c>IRetriever</c> (semantic or hybrid,
-    /// whichever <c>options.AddRetrieval()</c>/<c>AddHybridRetrieval()</c> registered) is attached to this agent.
+    /// Gets or sets whether a "search" tool over the registered <c>IRetriever</c> (semantic, hybrid or
+    /// keyword, whichever <c>options.AddRetrieval()</c>/<c>AddHybridRetrieval()</c>/<c>AddKeywordRetrieval()</c> registered) is attached to this agent.
     /// </summary>
     /// <value><see langword="true" /> to attach the search tool; otherwise <see langword="false" /> (the default).</value>
     public bool EnableSearchTool { get; set; }
@@ -90,10 +90,31 @@ public sealed class MeridianAgentOptions {
     public string SearchToolName { get; set; } = "search";
 
     /// <summary>
-    /// Gets or sets the chat options (temperature, max tokens, ...) applied to every run.
+    /// Gets or sets the chat options (temperature, max tokens, ...) applied to every run. Options given with a run win
+    /// over these. Instructions and tools set here are added to the agent's own.
     /// </summary>
     /// <value>The chat options, or <see langword="null" /> to use provider defaults.</value>
     public ChatOptions? ChatOptions { get; set; }
+
+    /// <summary>
+    /// Gets or sets how many rounds of tool calls one run may use. After that the model has to answer with what it has.
+    /// Every round is a paid request, so set this on anything open to the public.
+    /// </summary>
+    /// <value>The number of rounds, at least 1, or <see langword="null" /> (the default) for the framework's limit of 40.</value>
+    public int? MaxToolRounds { get; set; }
+
+    /// <summary>
+    /// Gets or sets how many rounds in a row may fail before the run ends with an exception.
+    /// </summary>
+    /// <value>The number of rounds, or <see langword="null" /> (the default) for the framework's limit of 3.</value>
+    public int? MaxConsecutiveToolErrors { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether the model is told why a tool failed, so that it can correct itself. Exception messages can
+    /// hold things that users shouldn't see, such as file paths, and the model may repeat them.
+    /// </summary>
+    /// <value><see langword="true" /> to pass on the exception's message; otherwise <see langword="false" /> (the default), and the model only reads that the tool failed.</value>
+    public bool IncludeToolErrorDetails { get; set; }
 
     /// <summary>
     /// Gets or sets whether MAF's OpenTelemetry agent middleware is applied.

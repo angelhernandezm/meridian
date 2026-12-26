@@ -7,7 +7,9 @@
 
     <!-- COM hosting (CCW) is a Windows-only, non-AOT feature: it needs the classic reflection-based COM
          interop marshaler, which NativeAOT/trimmed publishes replace with source-generated interop. -->
-    <EnableComHosting>true</EnableComHosting>
+    <!-- The COM host is Windows machine code. Elsewhere it is only built when publishing for Windows, so that a plain
+         build and the unit tests work on any system. -->
+    <EnableComHosting Condition="$([MSBuild]::IsOSPlatform('Windows')) or $(RuntimeIdentifier.StartsWith('win'))">true</EnableComHosting>
     <PublishAot>false</PublishAot>
     <SelfContained>false</SelfContained>
 
@@ -24,8 +26,18 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
+  <!-- Compiled from TypeLibrary/Meridian.Interop.Com.idl, see the note at its top. One per bitness, because pointers differ. -->
+  <ItemGroup Condition="'$(EnableComHosting)' == 'true'">
+    <ComHostTypeLibrary Include="TypeLibrary\Meridian.Interop.Com.x86.tlb" Id="1" Condition="'$(RuntimeIdentifier)' == 'win-x86'" />
+    <ComHostTypeLibrary Include="TypeLibrary\Meridian.Interop.Com.x64.tlb" Id="1" Condition="'$(RuntimeIdentifier)' == 'win-x64'" />
+  </ItemGroup>
+
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.4" />
+    <InternalsVisibleTo Include="Meridian.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.6" />
   </ItemGroup>
 
   <ItemGroup>

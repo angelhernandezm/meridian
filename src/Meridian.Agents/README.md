@@ -50,8 +50,8 @@ tools, and memory through `services.AddMeridian(options => { options.AddAgent(..
 | Type | Role |
 |---|---|
 | `IMeridianAgentRegistry` | Resolves a named agent (`Get`/`TryGet`), building it on first use from its registered `MeridianAgentOptions` and caching it thereafter |
-| `MeridianAgentOptions` | Per-agent configuration: instructions, model provider, tool names, chat options, built-in knowledge-search tool, tracing/logging middleware |
-| `IMeridianMemory` / `SemanticMemory` | Durable, semantically-searchable long-term memory — remember a fact, recall the most relevant facts for a query, forget by id. Distinct from a single chat session's transcript |
+| `MeridianAgentOptions` | Per-agent configuration: instructions, model provider, tool names, chat options, limits on the tool loop, built-in knowledge-search tool, tracing/logging middleware |
+| `IMeridianMemory` / `SemanticMemory` | Durable, semantically-searchable long-term memory — remember a fact, recall the most relevant facts for a query, forget by id. `KeywordMemory` does the same by words, without embeddings. Distinct from a single chat session's transcript |
 | `MeridianToolCatalog` | A process-wide registry of tools callable by name from `MeridianAgentOptions.ToolNames`, built from ordinary delegates via `MeridianToolBuilder.FromDelegate` |
 | `MeridianWorkflow` / `MeridianWorkflowBuilder` | A fixed, ordered pipeline of `IWorkflowStep`s — agent steps and arbitrary sync/async transform steps — each step's output feeding the next, with a full per-step trace on completion |
 

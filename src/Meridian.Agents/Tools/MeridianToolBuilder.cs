@@ -31,6 +31,7 @@
 // SOFTWARE.
 // ============================================================================
 
+using System.Text.Json;
 using Microsoft.Extensions.AI;
 
 namespace Meridian.Agents.Tools;
@@ -48,8 +49,18 @@ public static class MeridianToolBuilder {
     /// <param name="name">The tool name surfaced to the model, or <see langword="null"/> to use the method's own name.</param>
     /// <param name="description">The tool description surfaced to the model, or <see langword="null"/> to use the method's XML doc summary, if any.</param>
     /// <returns>An <see cref="AIFunction"/> wrapping <paramref name="method"/>.</returns>
-    public static AIFunction FromDelegate(Delegate method, string? name = null, string? description = null) {
+    public static AIFunction FromDelegate(Delegate method, string? name = null, string? description = null) => FromDelegate(method, name, description, serializerOptions: null);
+
+    /// <summary>
+    /// Wraps <paramref name="method"/> as an <see cref="AIFunction"/>, with JSON options for its parameters and result.
+    /// </summary>
+    /// <param name="method">The delegate to wrap.</param>
+    /// <param name="name">The tool name surfaced to the model, or <see langword="null"/> to use the method's own name.</param>
+    /// <param name="description">The tool description surfaced to the model, or <see langword="null"/> to use the method's XML doc summary, if any.</param>
+    /// <param name="serializerOptions">The JSON options (property names, converters, whether to leave out nulls), or <see langword="null"/> for the defaults.</param>
+    /// <returns>An <see cref="AIFunction"/> wrapping <paramref name="method"/>.</returns>
+    public static AIFunction FromDelegate(Delegate method, string? name, string? description, JsonSerializerOptions? serializerOptions) {
         ArgumentNullException.ThrowIfNull(method);
-        return AIFunctionFactory.Create(method, name, description);
+        return AIFunctionFactory.Create(method, name, description, serializerOptions);
     }
 }

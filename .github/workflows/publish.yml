@@ -1,0 +1,37 @@
+name: Publish to NuGet
+
+# Runs when a version tag such as v1.1.0 is pushed. Needs the repository secret NUGET_API_KEY
+# (Settings > Secrets and variables > Actions), a nuget.org key that may push Meridian.*.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Check that the tag matches the version
+        run: |
+          version=$(dotnet msbuild src/Meridian.Hosting -getProperty:Version)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but Directory.Build.props says $version."
+            exit 1
+          fi
+      - run: dotnet test tests/Meridian.Tests -c Release
+      - run: dotnet pack Meridian.slnx -c Release -o packages
+      - name: Push the packages
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          if [ -z "$NUGET_API_KEY" ]; then
+            echo "::error::The repository secret NUGET_API_KEY is missing."
+            exit 1
+          fi
+          dotnet nuget push 'packages/*.nupkg' --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate

@@ -36,7 +36,7 @@ namespace Meridian.Knowledge.SemanticStore;
 /// A stored item plus its embedding vector.
 /// </summary>
 /// <param name="Id">The record's unique identifier.</param>
-/// <param name="Vector">The record's embedding vector.</param>
+/// <param name="Vector">The record's embedding vector, or an empty array for a record that is only searched by its words.</param>
 /// <param name="Text">The record's source text.</param>
 /// <param name="Metadata">An open-ended metadata bag for filtering/display, or <see langword="null" /> when none is set.</param>
 public sealed record SemanticRecord(string Id, float[] Vector, string Text, IReadOnlyDictionary<string, string>? Metadata = null);

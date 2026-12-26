@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build Meridian.slnx -c Release
+      - run: dotnet test tests/Meridian.Tests -c Release
+      - run: dotnet pack Meridian.slnx -c Release -o packages
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          name: packages
+          path: packages
+
+  # Registers the COM server on real Windows and calls it from a script host of the same bitness, against a stand-in
+  # for the model provider.
+  com:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - bitness: x64
+            system: System32
+          - bitness: x86
+            system: SysWOW64
+    runs-on: windows-latest
+    env:
+      MERIDIAN_DEFAULT_PROVIDER: Anthropic
+      MERIDIAN_ANTHROPIC_API_KEY: stand-in
+      MERIDIAN_ANTHROPIC_BASE_URL: http://127.0.0.1:8099
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet publish src/Meridian.Interop.Com -r win-${{ matrix.bitness }} --self-contained false -c Release -o com
+      - name: Install the 32-bit .NET runtime
+        if: matrix.bitness == 'x86'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://dot.net/v1/dotnet-install.ps1 -OutFile dotnet-install.ps1
+          ./dotnet-install.ps1 -Runtime dotnet -Channel 10.0 -Architecture x86 -InstallDir "${env:ProgramFiles(x86)}\dotnet"
+      - name: Register and call the classes
+        shell: pwsh
+        run: |
+          # Points to the 64-bit runtime only. Without it, each bitness finds its own in Program Files, as on a normal PC.
+          $env:DOTNET_ROOT = $null
+          $system = "$env:WINDIR\${{ matrix.system }}"
+          $server = Join-Path $PWD 'com\Meridian.Interop.Com.comhost.dll'
+          $registration = Start-Process "$system\regsvr32.exe" "/s `"$server`"" -Wait -PassThru
+          if ($registration.ExitCode) { throw "regsvr32 failed: $($registration.ExitCode)" }
+
+          $standIn = Start-Process python 'tests/com-smoke/stand_in.py' -PassThru -NoNewWindow
+          Start-Sleep 3
+          # A script error ends cscript with exit code 0, so the last line has to be checked as well.
+          & "$system\cscript.exe" //nologo tests/com-smoke/smoke.vbs | Tee-Object -Variable output
+          if ($output[-1] -ne '0 failed') { throw 'The COM smoke test failed.' }
+
+          # Early binding: Windows PowerShell reads the members from the type library.
+          & "$system\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -File tests/com-smoke/type_library.ps1
+          if ($LASTEXITCODE) { throw 'The type library test failed.' }
+
+          $removal = Start-Process "$system\regsvr32.exe" "/u /s `"$server`"" -Wait -PassThru
+          if ($removal.ExitCode) { throw "regsvr32 /u failed: $($removal.ExitCode)" }
+          Stop-Process $standIn.Id
+      - uses: actions/upload-artifact@v4
+        with:
+          name: com-${{ matrix.bitness }}
+          path: com

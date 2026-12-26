@@ -76,7 +76,9 @@ public sealed class ModelClientResolver(ModelOptions options, IServiceProvider? 
         var effective = provider == ModelProvider.Auto ? _options.DefaultProvider : provider;
         return _cache.GetOrAdd(effective, p => {
             var built = ModelClientBuilder.BuildFor(p, _options);
-            var chat = ModelClientBuilder.ApplyChatPipeline(built.Chat, _options, services);
+            // The default provider comes with its fallbacks, so agents get the same resilience as the plain IChatClient.
+            var withFallback = p == _options.DefaultProvider ? ModelClientBuilder.WithFallback(built, _options) : built.Chat;
+            var chat = ModelClientBuilder.ApplyChatPipeline(withFallback, _options, services);
             return built with { Chat = chat };
         });
     }

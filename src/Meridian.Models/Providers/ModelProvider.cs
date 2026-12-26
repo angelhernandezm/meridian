@@ -51,7 +51,7 @@ public enum ModelProvider {
     OpenAI,
 
     /// <summary>
-    /// Anthropic (Claude), via its OpenAI-compatible endpoint. No first-party embeddings.
+    /// Anthropic, via its Messages API. No first-party embeddings.
     /// </summary>
     Anthropic,
 

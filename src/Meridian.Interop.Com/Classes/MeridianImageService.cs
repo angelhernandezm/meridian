@@ -46,18 +46,20 @@ namespace Meridian.Interop.Com.Classes;
 [ComVisible(true)]
 [Guid("D5C450C6-CF7E-4C03-BC8F-3400259F8FE0")]
 [ClassInterface(ClassInterfaceType.None)]
-[ComDefaultInterface(typeof(Interfaces.IMeridianImageService))]
+[ComDefaultInterface(typeof(IMeridianImageService))]
 [ProgId("Meridian.ImageService")]
-public sealed class MeridianImageService :IMeridianImageService {
-    private readonly Meridian.Models.Providers.IMeridianImageService _images;
+public sealed class MeridianImageService : IMeridianImageService {
+    /// <summary>
+    /// Gets Meridian's own service. Resolved on use, so that a setup error reaches the caller with its message.
+    /// </summary>
+    /// <value>The service every call goes to.</value>
+    private static Meridian.Models.Providers.IMeridianImageService Service => MeridianComHost.Services.GetRequiredService<Meridian.Models.Providers.IMeridianImageService>();
 
     /// <summary>
     /// COM clients create this type via <c>CreateObject("Meridian.ImageService")</c>, which requires a public parameterless constructor.
+    /// It does nothing, because COM reports an error in here without its message.
     /// </summary>
-    public MeridianImageService() {
-        _images = MeridianComHost.Services.GetRequiredService<Meridian.Models.Providers.IMeridianImageService>();
-    }
-
+    public MeridianImageService() { }
 
     /// <summary>
     /// Generates a new image from <paramref name="prompt" />, returning its raw bytes.
@@ -67,7 +69,7 @@ public sealed class MeridianImageService :IMeridianImageService {
     /// <param name="height">The requested image height, in pixels.</param>
     /// <returns>The generated image's raw bytes.</returns>
     public byte[] Generate(string prompt, int width, int height) => ComSync.Run(async () => {
-        var image = await _images.GenerateAsync(prompt, width <= 0 ? 1024 : width, height <= 0 ? 1024 : height).ConfigureAwait(false);
+        var image = await Service.GenerateAsync(prompt, width <= 0 ? 1024 : width, height <= 0 ? 1024 : height).ConfigureAwait(false);
         return image.Data;
     });
 
@@ -80,10 +82,9 @@ public sealed class MeridianImageService :IMeridianImageService {
     /// <param name="height">The requested output height, in pixels.</param>
     /// <returns>The edited image's raw bytes.</returns>
     public byte[] Edit(byte[] imageData, string prompt, int width, int height) => ComSync.Run(async () => {
-        var image = await _images.EditAsync(imageData, prompt, maskData: null, width <= 0 ? 1024 : width, height <= 0 ? 1024 : height).ConfigureAwait(false);
+        var image = await Service.EditAsync(imageData, prompt, maskData: null, width <= 0 ? 1024 : width, height <= 0 ? 1024 : height).ConfigureAwait(false);
         return image.Data;
     });
-
 
     /// <summary>
     /// Describes/answers questions about <paramref name="imageData" /> via a vision-capable chat model.
@@ -91,5 +92,5 @@ public sealed class MeridianImageService :IMeridianImageService {
     /// <param name="imageData">The image's raw bytes.</param>
     /// <param name="prompt">The question or instruction about the image.</param>
     /// <returns>The model's text response.</returns>
-    public string Analyze(byte[] imageData, string prompt) => ComSync.Run(() => _images.AnalyzeAsync(imageData, prompt));
+    public string Analyze(byte[] imageData, string prompt) => ComSync.Run(() => Service.AnalyzeAsync(imageData, prompt));
 }

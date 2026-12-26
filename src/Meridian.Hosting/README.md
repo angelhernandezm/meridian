@@ -56,6 +56,7 @@ services.AddMeridian(options => {
         agent.Instructions = "You are a concise, helpful assistant.";
         agent.ToolNames.Add("getWeather");
         agent.EnableSearchTool = true;  // lets the agent search the knowledge base mid-conversation
+        agent.MaxToolRounds = 8;        // then the model has to answer with what it has
         agent.EnableTracing = true;
     });
 });
@@ -77,16 +78,21 @@ Console.WriteLine(response.Text);
 | Embeddings | `IEmbeddingService` (`AddEmbeddings`) |
 | Semantic (vector) search | `AddRetrieval()` → `IRetriever` |
 | Hybrid search (vector + keyword, weighted fusion) | `AddHybridRetrieval()` → `IRetriever` |
+| Keyword search (no embeddings needed) | `AddKeywordRetrieval()` → `IRetriever` |
 | Batteries-included RAG (retrieval + context + prompt template + sources) | `AddRagContextBuilder()` → `RagContextBuilder` |
-| Long-term agent memory (remember/recall/forget) | `AddMemory()` → `IMeridianMemory` |
+| Long-term agent memory (remember/recall/forget) | `AddMemory()`, or `AddKeywordMemory()` without embeddings → `IMeridianMemory` |
 | Image generation / editing / vision analysis | `AddImages()` → `IMeridianImageService` |
 | Agent tools (custom + built-in knowledge search) | `AddTool(...)`, `MeridianAgentOptions.EnableSearchTool` |
+| Limits on the tool loop | `MeridianAgentOptions.MaxToolRounds`, `MaxConsecutiveToolErrors`, `IncludeToolErrorDetails` |
 | Sequential workflows (agent + transform steps) | `AddWorkflow(...)` → `MeridianWorkflowBuilder` |
 | Tracing / metrics / evaluation | `Meridian.Observability` (`MeridianTelemetry`, `MeridianMetrics`, `IEvaluator`) |
 
 Switch model providers — or add fallback providers tried in order — by changing `ModelOptions`
 inside `AddModel(...)`; no other code in your application changes. Supported providers: Azure
 OpenAI, OpenAI, Anthropic (Claude), Google Gemini, Perplexity, and Azure AI Inference (Foundry).
+
+Upgrading from 1.0.0? See the
+[changelog](https://github.com/angelhernandezm/meridian/blob/master/CHANGELOG.md).
 
 ## Reaching it from COM (VB6, Visual FoxPro, Delphi, VBA)
 

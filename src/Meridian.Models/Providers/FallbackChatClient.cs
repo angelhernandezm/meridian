@@ -60,8 +60,8 @@ public sealed class FallbackChatClient(IReadOnlyList<(IChatClient Chat, string N
 
         for (var i = 0; i < _inner.Count; i++) {
             try {
-                return await _inner[i].Chat.GetResponseAsync(messages, options, cancellationToken).ConfigureAwait(false);
-            } catch (Exception ex) when (i < _inner.Count - 1) {
+                return await _inner[i].Chat.GetResponseAsync(messages, OptionsFor(i, options), cancellationToken).ConfigureAwait(false);
+            } catch (Exception ex) when (i < _inner.Count - 1 && !cancellationToken.IsCancellationRequested) {
                 (failures ??= []).Add(ex);
             }
         }
@@ -84,11 +84,11 @@ public sealed class FallbackChatClient(IReadOnlyList<(IChatClient Chat, string N
         for (var i = 0; i < _inner.Count; i++) {
             IAsyncEnumerator<ChatResponseUpdate>? enumerator = null;
             try {
-                enumerator = _inner[i].Chat.GetStreamingResponseAsync(messages, options, cancellationToken).GetAsyncEnumerator(cancellationToken);
+                enumerator = _inner[i].Chat.GetStreamingResponseAsync(messages, OptionsFor(i, options), cancellationToken).GetAsyncEnumerator(cancellationToken);
                 // Prime the enumerator inside the try so a connection failure on the first item also triggers fallback.
                 if (!await enumerator.MoveNextAsync().ConfigureAwait(false))
                     yield break;
-            } catch when (i < _inner.Count - 1) {
+            } catch when (i < _inner.Count - 1 && !cancellationToken.IsCancellationRequested) {
                 if (enumerator is not null)
                     await enumerator.DisposeAsync().ConfigureAwait(false);
                 continue;
@@ -101,6 +101,21 @@ public sealed class FallbackChatClient(IReadOnlyList<(IChatClient Chat, string N
             }
             yield break;
         }
+    }
+
+    /// <summary>
+    /// Leaves the model name out of the options for the fallbacks, because it names one of the first provider's models.
+    /// Each fallback uses the model it was set up with.
+    /// </summary>
+    /// <param name="index">The position of the client about to be called.</param>
+    /// <param name="options">The caller's options.</param>
+    /// <returns>The options for that client.</returns>
+    private static ChatOptions? OptionsFor(int index, ChatOptions? options) {
+        if (index == 0 || options?.ModelId is null)
+            return options;
+        var copy = options.Clone();
+        copy.ModelId = null;
+        return copy;
     }
 
     /// <summary>

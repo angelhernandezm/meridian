@@ -32,15 +32,16 @@
 // ============================================================================
 
 using System.Collections.Concurrent;
+using Meridian.Knowledge.Retrieval;
 
 namespace Meridian.Knowledge.SemanticStore;
 
 /// <summary>
 /// Default <see cref="ISemanticStore" /> implementation: a process-local, thread-safe vector store using
-/// brute-force cosine similarity. Fine for development, small corpora, and tests; swap for a durable
+/// brute-force cosine similarity, or word overlap when there are no embeddings. Fine for development, small corpora, and tests; swap for a durable
 /// <see cref="ISemanticStore" /> in production.
 /// </summary>
-public sealed class InMemorySemanticStore : ISemanticStore {
+public sealed class InMemorySemanticStore : ISemanticStore, IKeywordSearchStore {
     /// <summary>
     /// The records
     /// </summary>
@@ -69,6 +70,7 @@ public sealed class InMemorySemanticStore : ISemanticStore {
 
     /// <summary>
     /// Returns the <paramref name="topK" /> records most similar to <paramref name="queryVector" />, highest score first.
+    /// Records stored without a vector are skipped; <see cref="SearchKeywordsAsync" /> finds those.
     /// </summary>
     /// <param name="queryVector">The query embedding vector to compare records against.</param>
     /// <param name="topK">The maximum number of hits to return.</param>
@@ -81,7 +83,24 @@ public sealed class InMemorySemanticStore : ISemanticStore {
             return Task.FromResult<IReadOnlyList<SemanticSearchHit>>([]);
 
         IReadOnlyList<SemanticSearchHit> hits = _records.Values
+            .Where(record => record.Vector.Length > 0)
             .Select(record => new SemanticSearchHit(record, CosineSimilarity(queryVector, record.Vector)))
+            .OrderByDescending(hit => hit.Score)
+            .Take(topK)
+            .ToArray();
+
+        return Task.FromResult(hits);
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<SemanticSearchHit>> SearchKeywordsAsync(string query, int topK, CancellationToken cancellationToken = default) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(query);
+        if (topK <= 0)
+            return Task.FromResult<IReadOnlyList<SemanticSearchHit>>([]);
+
+        IReadOnlyList<SemanticSearchHit> hits = _records.Values
+            .Select(record => new SemanticSearchHit(record, KeywordScorer.Score(query, record.Text)))
+            .Where(hit => hit.Score > 0)
             .OrderByDescending(hit => hit.Score)
             .Take(topK)
             .ToArray();

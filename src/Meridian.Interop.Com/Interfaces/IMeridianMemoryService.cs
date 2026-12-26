@@ -46,6 +46,7 @@ public interface IMeridianMemoryService {
     /// </summary>
     /// <param name="text">The fact to remember.</param>
     /// <returns>The generated id of the stored memory.</returns>
+    [DispId(1)]
     string Remember(string text);
 
     /// <summary>
@@ -54,11 +55,13 @@ public interface IMeridianMemoryService {
     /// <param name="query">The natural-language recall query.</param>
     /// <param name="topK">The maximum number of memories to return.</param>
     /// <returns>The matching memory texts, highest relevance first.</returns>
+    [DispId(2)]
     string[] Recall(string query, int topK);
 
     /// <summary>
     /// Forgets a previously remembered fact by id.
     /// </summary>
     /// <param name="id">The id of the memory to forget.</param>
+    [DispId(3)]
     void Forget(string id);
 }

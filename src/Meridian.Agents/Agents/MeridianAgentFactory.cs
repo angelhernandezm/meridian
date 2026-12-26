@@ -79,7 +79,8 @@ public sealed class MeridianAgentFactory(
 
         var clients = _clientResolver.Resolve(options.Provider);
 
-        var tools = new List<AITool>(options.Tools);
+        var chatOptions = options.ChatOptions?.Clone() ?? new ChatOptions();
+        List<AITool> tools = [.. chatOptions.Tools ?? [], .. options.Tools];
         foreach (var toolName in options.ToolNames) {
             if (_toolCatalog.TryGet(toolName, out var tool))
                 tools.Add(tool);
@@ -89,18 +90,22 @@ public sealed class MeridianAgentFactory(
 
         if (options.EnableSearchTool) {
             var retriever = _services.GetService<IRetriever>()
-                ?? throw new InvalidOperationException($"Agent \"{options.Name}\" has EnableSearchTool set, but no IRetriever is registered. Call options.AddRetrieval() or options.AddHybridRetrieval() first.");
+                ?? throw new InvalidOperationException($"Agent \"{options.Name}\" has EnableSearchTool set, but no IRetriever is registered. Call options.AddRetrieval(), options.AddHybridRetrieval() or options.AddKeywordRetrieval() first.");
             tools.Add(KnowledgeTools.Search(retriever, options.SearchToolName));
         }
 
+        chatOptions.Tools = tools.Count > 0 ? tools : null;
+        if (!string.IsNullOrWhiteSpace(options.Instructions)) {
+            chatOptions.Instructions = string.IsNullOrWhiteSpace(chatOptions.Instructions)
+                ? options.Instructions
+                : options.Instructions + "\n" + chatOptions.Instructions;
+        }
+
         AIAgent agent = new ChatClientAgent(
-            clients.Chat,
-            instructions: options.Instructions,
-            name: options.Name,
-            description: options.Description,
-            tools: tools.Count > 0 ? tools : null,
-            loggerFactory: loggerFactory,
-            services: _services);
+            ToolLoop.Around(clients.Chat, options, loggerFactory, _services),
+            new ChatClientAgentOptions { Name = options.Name, Description = options.Description, ChatOptions = chatOptions },
+            loggerFactory,
+            _services);
 
         if (!options.EnableTracing && !options.EnableLogging)
             return agent;
