@@ -3,7 +3,7 @@
   <PropertyGroup>
     <AssemblyName>Meridian.Tests</AssemblyName>
     <RootNamespace>Meridian.Tests</RootNamespace>
-    <Description>Unit tests for Meridian's pure-logic components (scoring, fusion, retry/fallback, context assembly) that don't require live model credentials.</Description>
+    <Description>Unit tests for Meridian's pure-logic components (scoring, fusion, retry/fallback, context assembly) and for its requests against stand-in services, which don't require live model credentials.</Description>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <OutputType>Exe</OutputType>
@@ -19,6 +19,8 @@
     <ProjectReference Include="..\..\src\Meridian.Context\Meridian.Context.csproj" />
     <ProjectReference Include="..\..\src\Meridian.Models\Meridian.Models.csproj" />
     <ProjectReference Include="..\..\src\Meridian.Knowledge\Meridian.Knowledge.csproj" />
+    <ProjectReference Include="..\..\src\Meridian.Agents\Meridian.Agents.csproj" />
+    <ProjectReference Include="..\..\src\Meridian.Hosting\Meridian.Hosting.csproj" />
   </ItemGroup>
 
 </Project>

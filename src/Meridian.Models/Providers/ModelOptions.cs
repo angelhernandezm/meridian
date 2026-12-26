@@ -32,6 +32,8 @@
 // SOFTWARE.
 // ============================================================================
 
+using Microsoft.Extensions.AI;
+
 namespace Meridian.Models.Providers;
 
 /// <summary>
@@ -55,6 +57,18 @@ public sealed class ModelOptions {
     /// </summary>
     /// <value>The pipeline configuration, with every stage disabled by default.</value>
     public PipelineOptions Pipeline { get; init; } = new();
+
+    /// <summary>
+    /// Gets or sets a hook that supplies the chat client for a provider, in place of the built-in one. Use it to plug in
+    /// a stand-in model for tests, or a client Meridian doesn't build itself. Everything else (fallback, pipeline, agents)
+    /// works as usual around the client it returns.
+    /// </summary>
+    /// <value>
+    /// A function that returns the chat client for a provider, or <see langword="null" /> to use the built-in one.
+    /// A provider whose chat client comes from here needs no API key; its embeddings and images are still built when
+    /// its own settings are filled in.
+    /// </value>
+    public Func<ModelProvider, IChatClient?>? ChatClientFactory { get; set; }
 
     /// <summary>
     /// Gets the OpenAI provider options.
@@ -103,7 +117,7 @@ public sealed class ModelOptions {
         public string? ApiKey { get; set; } = Environment.GetEnvironmentVariable(ModelDefaults.EnvironmentVariables.OpenAIApiKey);
 
         /// <summary>
-        /// Gets or sets the OpenAI API base URL.
+        /// Gets or sets the OpenAI API base URL. Point it at any service that speaks the same API.
         /// </summary>
         /// <value>The base URL. Defaults to <see cref="ModelDefaults.OpenAIBaseUrl" />.</value>
         public string BaseUrl { get; set; } = ModelDefaults.OpenAIBaseUrl;
@@ -128,8 +142,8 @@ public sealed class ModelOptions {
     }
 
     /// <summary>
-    /// Anthropic (Claude) connection and model settings. Anthropic speaks an OpenAI-compatible chat API
-    /// and has no embeddings or image endpoint of its own; configure a separate provider for those when needed.
+    /// Anthropic (Claude) connection and model settings, through Anthropic's own Messages API. Anthropic
+    /// has no embeddings or image endpoint; configure a separate provider for those when needed.
     /// </summary>
     public sealed class AnthropicOptions {
         /// <summary>
@@ -149,6 +163,45 @@ public sealed class ModelOptions {
         /// </summary>
         /// <value>The chat model id. Defaults to <see cref="ModelDefaults.AnthropicDefaultChatModel" />.</value>
         public string ChatModel { get; set; } = ModelDefaults.AnthropicDefaultChatModel;
+
+        /// <summary>
+        /// Gets or sets the longest answer, in tokens, when a call doesn't set <c>ChatOptions.MaxOutputTokens</c>.
+        /// The Messages API requires a limit on every request, and the model's reasoning counts towards it.
+        /// </summary>
+        /// <value>The token limit. Defaults to <see cref="ModelDefaults.AnthropicMaxOutputTokens" />.</value>
+        public int MaxOutputTokens { get; set; } = ModelDefaults.AnthropicMaxOutputTokens;
+
+        /// <summary>
+        /// Gets or sets how much work the model puts into an answer. Lower is faster and cheaper. A call that sets
+        /// <c>ChatOptions.Reasoning.Effort</c> wins over this. Older models may reject the setting.
+        /// </summary>
+        /// <value>The effort, or <see langword="null" /> (the default) to leave it to the model.</value>
+        public AnthropicEffort? Effort { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether the service may reuse the unchanged start of a request (tools, instructions, earlier
+        /// messages) from a short-lived cache. Reused tokens cost a fraction of the normal price, and storing them the
+        /// first time costs a little more, so it pays off in tool loops and conversations. The number of reused tokens is
+        /// in <c>UsageDetails.CachedInputTokenCount</c>. Keep instructions and tools the same between requests: a date or
+        /// a name in the instructions makes every request different, and nothing can be reused.
+        /// </summary>
+        /// <value>How long the start of a request is kept. Defaults to <see cref="AnthropicPromptCaching.FiveMinutes" />.</value>
+        public AnthropicPromptCaching PromptCaching { get; set; } = AnthropicPromptCaching.FiveMinutes;
+
+        /// <summary>
+        /// Gets or sets whether the service hands a request to another Anthropic model when a safety check declines it,
+        /// which now and then happens to harmless questions. This is a beta feature of the service, and not every model
+        /// supports it. It is separate from <see cref="FallbackProviders" />, which covers failures, not refusals.
+        /// </summary>
+        /// <value><see langword="true" /> to retry declined requests on another model; otherwise <see langword="false" /> (the default).</value>
+        public bool EnableRefusalFallback { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether to use the OpenAI-compatible endpoint that Meridian 1.0 used, for a gateway that offers
+        /// nothing else. The other settings that are specific to Anthropic have no effect then.
+        /// </summary>
+        /// <value><see langword="true" /> for the OpenAI-compatible endpoint; <see langword="false" /> (the default) for the Messages API.</value>
+        public bool UseOpenAICompatibleEndpoint { get; set; }
     }
 
     /// <summary>
@@ -309,9 +362,10 @@ public sealed class ModelOptions {
         public string OpenTelemetrySourceName { get; set; } = "Meridian";
 
         /// <summary>
-        /// Gets or sets whether the retry middleware stage is added.
+        /// Gets or sets whether the retry middleware stage is added. It replaces the provider SDK's own retries for chat,
+        /// so attempts don't multiply.
         /// </summary>
-        /// <value><see langword="true" /> to retry transient failures with exponential backoff; otherwise <see langword="false" /> (the default).</value>
+        /// <value><see langword="true" /> to retry transient failures (no connection, timeout, 408, 429, 5xx) with exponential backoff; otherwise <see langword="false" /> (the default).</value>
         public bool EnableRetry { get; set; }
 
         /// <summary>
@@ -328,7 +382,8 @@ public sealed class ModelOptions {
     }
 
     /// <summary>
-    /// Gets or sets the default per-request timeout.
+    /// Gets or sets the default per-request timeout, applied to every client Meridian builds. For a streamed answer it
+    /// limits the wait for the service to respond, not the length of the whole answer.
     /// </summary>
     /// <value>The timeout. Defaults to <see cref="ModelDefaults.DefaultTimeoutSeconds" /> seconds.</value>
     public TimeSpan DefaultTimeout { get; set; } = TimeSpan.FromSeconds(ModelDefaults.DefaultTimeoutSeconds);

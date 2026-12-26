@@ -32,15 +32,27 @@
 // SOFTWARE.
 // ============================================================================
 
+using System.ClientModel;
+using System.Net;
 using System.Runtime.CompilerServices;
+using Anthropic.Exceptions;
+using Azure;
 using Microsoft.Extensions.AI;
 
 namespace Meridian.Models.Providers;
 
 /// <summary>
-/// A <see cref="DelegatingChatClient" /> that retries transient failures with exponential backoff.
+/// A <see cref="DelegatingChatClient" /> that retries transient failures with exponential backoff: no connection,
+/// a timeout, or a status of 408, 429 or 5xx. It waits longer when the service asks for it (<c>Retry-After</c>), and gives
+/// up at once when the service asks for more than <see cref="LongestWait" />. Any other failure, such as a rejected key,
+/// would only fail again, so it isn't retried.
 /// </summary>
 public sealed class RetryChatClient : DelegatingChatClient {
+    /// <summary>
+    /// The longest wait between two attempts that a service can ask for.
+    /// </summary>
+    public static readonly TimeSpan LongestWait = TimeSpan.FromMinutes(1);
+
     /// <summary>
     /// The maximum retries
     /// </summary>
@@ -71,10 +83,12 @@ public sealed class RetryChatClient : DelegatingChatClient {
     /// <inheritdoc />
     public override async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) {
         for (var attempt = 0; ; attempt++) {
+            var retryAfter = RetryAfter.Listen();
+            var delay = TimeSpan.Zero;
             try {
                 return await base.GetResponseAsync(messages, options, cancellationToken).ConfigureAwait(false);
-            } catch (Exception ex) when (attempt < _maxRetries && IsTransient(ex) && !cancellationToken.IsCancellationRequested) {
-                await Task.Delay(BackoffFor(attempt), cancellationToken).ConfigureAwait(false);
+            } catch (Exception ex) when (ShouldRetry(ex, attempt, retryAfter, out delay) && !cancellationToken.IsCancellationRequested) {
+                await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
             }
         }
     }
@@ -92,6 +106,8 @@ public sealed class RetryChatClient : DelegatingChatClient {
         IEnumerable<ChatMessage> messages, ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default) {
         // Retry only covers establishing the stream; once updates start flowing we do not retry.
         for (var attempt = 0; ; attempt++) {
+            var retryAfter = RetryAfter.Listen();
+            var delay = TimeSpan.Zero;
             var enumerator = base.GetStreamingResponseAsync(messages, options, cancellationToken).GetAsyncEnumerator(cancellationToken);
             var started = false;
             try {
@@ -99,7 +115,7 @@ public sealed class RetryChatClient : DelegatingChatClient {
                     try {
                         if (!await enumerator.MoveNextAsync().ConfigureAwait(false))
                             yield break;
-                    } catch (Exception ex) when (!started && attempt < _maxRetries && IsTransient(ex) && !cancellationToken.IsCancellationRequested) {
+                    } catch (Exception ex) when (!started && ShouldRetry(ex, attempt, retryAfter, out delay) && !cancellationToken.IsCancellationRequested) {
                         break;
                     }
                     started = true;
@@ -111,8 +127,27 @@ public sealed class RetryChatClient : DelegatingChatClient {
 
             if (started)
                 yield break;
-            await Task.Delay(BackoffFor(attempt), cancellationToken).ConfigureAwait(false);
+            await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Decides whether to try again after a failure, and how long to wait first.
+    /// </summary>
+    /// <param name="ex">The failure.</param>
+    /// <param name="attempt">The zero-based attempt number that failed.</param>
+    /// <param name="retryAfter">The slot holding the wait the service asked for.</param>
+    /// <param name="delay">The delay to wait before the next attempt.</param>
+    /// <returns><see langword="true" /> to try again.</returns>
+    private bool ShouldRetry(Exception ex, int attempt, RetryAfter.Slot retryAfter, out TimeSpan delay) {
+        delay = BackoffFor(attempt);
+        if (attempt >= _maxRetries || !IsTransient(ex))
+            return false;
+        if (RetryAfter.From(ex, retryAfter) is not { } asked)
+            return true;
+        if (asked > delay)
+            delay = asked;
+        return asked <= LongestWait;
     }
 
     /// <summary>
@@ -123,11 +158,29 @@ public sealed class RetryChatClient : DelegatingChatClient {
     private TimeSpan BackoffFor(int attempt) => TimeSpan.FromMilliseconds(_baseDelay.TotalMilliseconds * Math.Pow(2, attempt));
 
     /// <summary>
-    /// Determines whether an exception is worth retrying. Cancellation and argument errors are never transient.
+    /// Determines whether an exception is worth retrying. The caller rules out its own cancellation, so a cancellation
+    /// that gets here is a timeout.
     /// </summary>
     /// <param name="ex">The exception to classify.</param>
     /// <returns><see langword="true"/> if the call should be retried; otherwise <see langword="false"/>.</returns>
-    private static bool IsTransient(Exception ex) => ex is not OperationCanceledException and not ArgumentException and not NotSupportedException;
+    private static bool IsTransient(Exception ex) => ex switch {
+        ClientResultException { Status: > 0 } failure => IsTransient(failure.Status),
+        RequestFailedException { Status: > 0 } failure => IsTransient(failure.Status),
+        AnthropicApiException failure => IsTransient((int)failure.StatusCode),
+        HttpRequestException { StatusCode: { } status } => IsTransient((int)status),
+        // No answer at all: the connection failed or timed out.
+        ClientResultException or RequestFailedException or HttpRequestException or AnthropicIOException => true,
+        IOException or TimeoutException or OperationCanceledException => true,
+        AggregateException { InnerExceptions.Count: > 0 } several => several.InnerExceptions.All(IsTransient),
+        _ => false,
+    };
+
+    /// <summary>
+    /// Determines whether an HTTP status is worth retrying.
+    /// </summary>
+    /// <param name="status">The status code.</param>
+    /// <returns><see langword="true"/> for a timeout, a rate limit or a fault on the service's side.</returns>
+    private static bool IsTransient(int status) => status is (int)HttpStatusCode.RequestTimeout or (int)HttpStatusCode.TooManyRequests or >= 500;
 }
 
 /// <summary>

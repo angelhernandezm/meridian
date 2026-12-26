@@ -32,6 +32,7 @@
 // SOFTWARE.
 // ============================================================================
 
+using System.Text.Json;
 using Meridian.Agents.Agents;
 using Meridian.Agents.Memory;
 using Meridian.Agents.Tools;
@@ -128,7 +129,7 @@ public sealed class MeridianBuilder {
             var resolver = sp.GetRequiredService<IModelClientResolver>();
             var clients = resolver.Resolve(options.Provider);
             var generator = clients.Embeddings
-                ?? throw new InvalidOperationException($"Provider \"{clients.ProviderName}\" has no embedding generator configured. Set EmbeddingsOptions.Provider to one that does (OpenAI, Gemini, AzureOpenAI, AzureAIInference).");
+                ?? throw new InvalidOperationException($"Provider \"{clients.ProviderName}\" has no embedding generator configured. Set EmbeddingsOptions.Provider to one that does (OpenAI, Gemini, AzureOpenAI, AzureAIInference), or use AddKeywordRetrieval and AddKeywordMemory, which need none.");
             return new EmbeddingService(generator);
         });
         return this;
@@ -211,6 +212,17 @@ public sealed class MeridianBuilder {
     }
 
     /// <summary>
+    /// Registers Meridian.Knowledge's <see cref="IRetriever" /> as a <see cref="KeywordRetriever" />: search by words
+    /// alone, which needs no embeddings. Requires a store that can do it, such as <see cref="AddSemanticStore()" />'s.
+    /// Use this instead of <see cref="AddRetrieval" /> or <see cref="AddHybridRetrieval" />, not alongside them — the last one registered wins.
+    /// </summary>
+    /// <returns>This builder, for chaining.</returns>
+    public MeridianBuilder AddKeywordRetrieval() {
+        Services.AddSingleton<IRetriever>(sp => new KeywordRetriever(KeywordSearch(sp)));
+        return this;
+    }
+
+    /// <summary>
     /// Registers Meridian.Knowledge's <see cref="RagContextBuilder" />: the batteries-included
     /// retrieval → numbered context → prompt-template pipeline, built from the registered <see cref="IRetriever" />.
     /// </summary>
@@ -232,15 +244,48 @@ public sealed class MeridianBuilder {
     }
 
     /// <summary>
+    /// Registers Meridian.Agents' long-term <see cref="IMeridianMemory" /> searched by words alone, which needs no
+    /// embeddings. Requires a store that can do it, such as <see cref="AddSemanticStore()" />'s. Use this instead of
+    /// <see cref="AddMemory" />, not alongside it — the last one registered wins.
+    /// </summary>
+    /// <returns>This builder, for chaining.</returns>
+    public MeridianBuilder AddKeywordMemory() {
+        Services.AddSingleton<IMeridianMemory>(sp => new KeywordMemory(sp.GetRequiredService<ISemanticStore>(), KeywordSearch(sp)));
+        return this;
+    }
+
+    /// <summary>
+    /// Gets the registered store's word search.
+    /// </summary>
+    /// <param name="services">The service provider to resolve the store from.</param>
+    /// <returns>The store's word search.</returns>
+    /// <exception cref="InvalidOperationException">The store can't be searched by words.</exception>
+    private static IKeywordSearchStore KeywordSearch(IServiceProvider services) {
+        var store = services.GetRequiredService<ISemanticStore>();
+        return store as IKeywordSearchStore
+            ?? throw new InvalidOperationException($"The registered store \"{store.GetType().Name}\" can't be searched by words. Use one that implements {nameof(IKeywordSearchStore)}, such as {nameof(InMemorySemanticStore)}.");
+    }
+
+    /// <summary>
     /// Registers a tool, callable by name from any <see cref="MeridianAgentOptions.ToolNames" />.
     /// </summary>
     /// <param name="name">The name to register the tool under, and the name the model sees.</param>
     /// <param name="method">The delegate to wrap as the tool's implementation.</param>
     /// <param name="description">The tool description surfaced to the model, or <see langword="null" /> to use the method's XML doc summary, if any.</param>
     /// <returns>This builder, for chaining.</returns>
-    public MeridianBuilder AddTool(string name, Delegate method, string? description = null) {
+    public MeridianBuilder AddTool(string name, Delegate method, string? description = null) => AddTool(name, method, description, serializerOptions: null);
+
+    /// <summary>
+    /// Registers a tool, with JSON options for its parameters and result.
+    /// </summary>
+    /// <param name="name">The name to register the tool under, and the name the model sees.</param>
+    /// <param name="method">The delegate to wrap as the tool's implementation.</param>
+    /// <param name="description">The tool description surfaced to the model, or <see langword="null" /> to use the method's XML doc summary, if any.</param>
+    /// <param name="serializerOptions">The JSON options (property names, converters, whether to leave out nulls), or <see langword="null" /> for the defaults.</param>
+    /// <returns>This builder, for chaining.</returns>
+    public MeridianBuilder AddTool(string name, Delegate method, string? description, JsonSerializerOptions? serializerOptions) {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        _toolCatalog.Register(name, MeridianToolBuilder.FromDelegate(method, name, description));
+        _toolCatalog.Register(name, MeridianToolBuilder.FromDelegate(method, name, description, serializerOptions));
         return this;
     }
 
