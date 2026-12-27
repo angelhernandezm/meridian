@@ -89,7 +89,7 @@ Console.WriteLine(response.Text);
 
 Switch model providers — or add fallback providers tried in order — by changing `ModelOptions`
 inside `AddModel(...)`; no other code in your application changes. Supported providers: Azure
-OpenAI, OpenAI, Anthropic (Claude), Google Gemini, Perplexity, and Azure AI Inference (Foundry).
+OpenAI, OpenAI, Anthropic, Google Gemini, Perplexity, and Azure AI Inference (Foundry).
 
 Upgrading from 1.0.0? See the
 [changelog](https://github.com/angelhernandezm/meridian/blob/master/CHANGELOG.md).

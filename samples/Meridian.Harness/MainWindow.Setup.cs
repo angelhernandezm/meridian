@@ -234,7 +234,7 @@ partial class MainWindow {
         root.Children.Add(fallbackRow);
 
         root.Children.Add(new Expander { Header = "OpenAI", Content = OpenAiPanel() });
-        root.Children.Add(new Expander { Header = "Anthropic (Claude)", Content = AnthropicPanel() });
+        root.Children.Add(new Expander { Header = "Anthropic", Content = AnthropicPanel() });
         root.Children.Add(new Expander { Header = "Gemini", Content = GeminiPanel() });
         root.Children.Add(new Expander { Header = "Perplexity", Content = PerplexityPanel() });
         root.Children.Add(new Expander { Header = "Azure OpenAI", Content = AzureOpenAiPanel() });
