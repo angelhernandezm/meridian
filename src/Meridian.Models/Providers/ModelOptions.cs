@@ -77,7 +77,7 @@ public sealed class ModelOptions {
     public OpenAIOptions OpenAI { get; init; } = new();
 
     /// <summary>
-    /// Gets the Anthropic (Claude) provider options.
+    /// Gets the Anthropic provider options.
     /// </summary>
     /// <value>The Anthropic connection and model settings.</value>
     public AnthropicOptions Anthropic { get; init; } = new();

@@ -41,7 +41,7 @@ Each provider's **API key** field falls back to an environment variable when lef
 | Variable | Provider |
 |---|---|
 | `MERIDIAN_OPENAI_API_KEY` | OpenAI |
-| `MERIDIAN_ANTHROPIC_API_KEY` | Anthropic (Claude) |
+| `MERIDIAN_ANTHROPIC_API_KEY` | Anthropic |
 | `MERIDIAN_GEMINI_API_KEY` | Gemini |
 | `MERIDIAN_PERPLEXITY_API_KEY` | Perplexity |
 | `MERIDIAN_AZURE_OPENAI_API_KEY` | Azure OpenAI (unused if "Use Azure AD" is checked) |
